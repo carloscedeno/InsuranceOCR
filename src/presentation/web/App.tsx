@@ -1,0 +1,1394 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  CaseRecord,
+  CaseStatus,
+  DocumentCategory,
+  ExtractedDocument,
+  InsuredRecord,
+  OcrEngineMode,
+  RamoType,
+} from '../../shared/schemas';
+import { DEFAULT_TEMPLATES, type RamoTemplate } from '../../core/templates';
+import {
+  buildWhatsappClientMessage,
+  computeCaseTotals,
+  consolidateBatchSummary,
+  convertBsToUsd,
+  evaluateCrossChecks,
+  formatBs,
+  formatUsd,
+  getMissingRequiredDocs,
+  normalizeCedulaRif,
+} from '../../core/venezuela-helpers';
+import {
+  checkSupabaseHealth,
+  listCasesFromSupabase,
+  listInsuredFromSupabase,
+  registerOrUpdateInsured,
+  saveCaseToSupabase,
+  uploadFileToSupabaseStorage,
+  type SupabaseSyncStatus,
+} from '../../infrastructure/supabase/repositories';
+import { generateUnifiedExpedientePdf } from '../../infrastructure/exporters/pdf-exporter';
+import { buildExpedienteExcelXml } from '../../infrastructure/exporters/excel-exporter';
+import { prepareFileForOcr } from './image-utils';
+
+const DOCUMENT_CATEGORIES: DocumentCategory[] = [
+  'Cédula de Identidad',
+  'Informe Médico',
+  'Récipe / Orden Médica',
+  'Análisis / Examen',
+  'Factura / Recibo',
+  'Carnet / Licencia',
+  'Presupuesto / Cotización',
+  'Soporte General',
+];
+
+const DEMO_SAMPLE_DOCS: ExtractedDocument[] = [
+  {
+    id: 'demo-doc-1',
+    filename: 'cedula_pedro_whatsapp.jpg',
+    mimeType: 'image/jpeg',
+    category: 'Cédula de Identidad',
+    personName: 'Pedro Luis Salazar Rojas',
+    cedulaRif: 'V-19882410',
+    birthDate: '09/11/1991',
+    date: '05/12/2026',
+    providerOrCenter: 'SAIME Venezuela',
+    diagnosisOrDetail: 'Cédula verificada · Nac: 09/11/1991',
+    rawOcrText:
+      'REPÚBLICA BOLIVARIANA DE VENEZUELA\nCÉDULA DE IDENTIDAD V-19.882.410\nAPELLIDOS: SALAZAR ROJAS\nNOMBRES: PEDRO LUIS\nF. NACIMIENTO: 09/11/1991',
+    ocrEngineUsed: 'demo-sample',
+    items: [],
+    totalBs: 0,
+  },
+  {
+    id: 'demo-doc-2',
+    filename: 'informe_gastroenterologia.jpg',
+    mimeType: 'image/jpeg',
+    category: 'Informe Médico',
+    personName: 'Pedro Luis Salazar',
+    cedulaRif: 'V-19882410',
+    date: '05/12/2026',
+    providerOrCenter: 'Dra. Elena Méndez · CMDLT',
+    diagnosisOrDetail:
+      'Gastritis aguda erosiva + Helicobacter pylori (+). Indica Esomeprazol 40mg y Claritromicina 500mg.',
+    rawOcrText:
+      'CENTRO MÉDICO DOCENTE LA TRINIDAD\nPaciente: Pedro Luis Salazar (CI V-19.882.410)\nFecha: 05/12/2026\nIDX: Gastritis aguda erosiva.\nPlan: Esomeprazol 40mg OD, Claritromicina 500mg c/12h.',
+    ocrEngineUsed: 'demo-sample',
+    items: [],
+    totalBs: 0,
+  },
+  {
+    id: 'demo-doc-3',
+    filename: 'resultado_laboratorio.pdf',
+    mimeType: 'application/pdf',
+    category: 'Análisis / Examen',
+    personName: 'Pedro Luis Salazar',
+    cedulaRif: 'V-19882410',
+    date: '05/12/2026',
+    providerOrCenter: 'Laboratorio Clínico La Trinidad',
+    diagnosisOrDetail: 'Antígeno Helicobacter Pylori: POSITIVO · Hematología normal.',
+    rawOcrText:
+      'LABORATORIO CLÍNICO LA TRINIDAD\nAntígeno H. Pylori: POSITIVO\nHemoglobina: 14.6 g/dL',
+    ocrEngineUsed: 'demo-sample',
+    items: [],
+    totalBs: 0,
+  },
+  {
+    id: 'demo-doc-4',
+    filename: 'recibo_farmatodo_y_consulta.jpg',
+    mimeType: 'image/jpeg',
+    category: 'Factura / Recibo',
+    personName: 'Pedro Luis Salazar',
+    cedulaRif: 'V-19882410',
+    date: '05/12/2026',
+    providerOrCenter: 'Consultorio + Farmatodo',
+    diagnosisOrDetail: 'Consulta especializada + medicamentos + artículo personal',
+    rawOcrText:
+      'Consulta Gastroenterología: Bs. 3.870,00\nEsomeprazol + Claritromicina: Bs. 1.935,00\nProtector Solar FPS 50: Bs. 1.225,50',
+    ocrEngineUsed: 'demo-sample',
+    items: [
+      { id: 'it-1', concept: 'Consulta Gastroenterología', amountBs: 3870, included: true },
+      {
+        id: 'it-2',
+        concept: 'Esomeprazol 40mg + Claritromicina 500mg',
+        amountBs: 1935,
+        included: true,
+      },
+      {
+        id: 'it-3',
+        concept: 'Protector Solar FPS 50',
+        amountBs: 1225.5,
+        included: false,
+      },
+    ],
+    totalBs: 7030.5,
+  },
+];
+
+export function App() {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const addMoreInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [bcvRate, setBcvRate] = useState<number>(64.5);
+  const [globalView, setGlobalView] = useState<'main' | 'crm' | 'templates'>('main');
+  const [stageMode, setStageMode] = useState<'dropzone' | 'case'>('dropzone');
+  const [detailTab, setDetailTab] = useState<'cruce' | 'docs' | 'montos' | 'pdf'>('cruce');
+  const [engineMode, setEngineMode] = useState<OcrEngineMode>('auto');
+  const [showSettings, setShowSettings] = useState<boolean>(false);
+
+  const [supabaseStatus, setSupabaseStatus] = useState<SupabaseSyncStatus>({
+    connected: false,
+    schemaReady: false,
+  });
+  const [insuredList, setInsuredList] = useState<InsuredRecord[]>([]);
+  const [cases, setCases] = useState<CaseRecord[]>([]);
+  const [activeCaseId, setActiveCaseId] = useState<string>('');
+  const [selectedDocIdx, setSelectedDocIdx] = useState<number>(0);
+  const [sidebarSearch, setSidebarSearch] = useState<string>('');
+  const [templates, setTemplates] = useState<RamoTemplate[]>(DEFAULT_TEMPLATES);
+
+  const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [progressLabel, setProgressLabel] = useState<string>('');
+  const [toastMessage, setToastMessage] = useState<string>('');
+  const [quickInsurerInput, setQuickInsurerInput] = useState<string>('Seguros Mercantil');
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetch('/api/bcv-rate');
+        if (res.ok) {
+          const json = (await res.json()) as { rate?: number };
+          if (typeof json.rate === 'number' && json.rate > 0) {
+            setBcvRate(json.rate);
+          }
+        }
+      } catch {
+        // Mantiene tasa por defecto editable
+      }
+
+      const health = await checkSupabaseHealth();
+      setSupabaseStatus(health);
+      if (health.schemaReady) {
+        const [dbInsured, dbCases] = await Promise.all([
+          listInsuredFromSupabase(),
+          listCasesFromSupabase(),
+        ]);
+        setInsuredList(dbInsured);
+        setCases(dbCases);
+        if (dbCases.length > 0) {
+          setActiveCaseId(dbCases[0].id);
+          setStageMode('case');
+        }
+      }
+    })();
+  }, []);
+
+  const activeCase = useMemo(
+    () => cases.find((c) => c.id === activeCaseId) ?? cases[0] ?? null,
+    [cases, activeCaseId],
+  );
+
+  const matchingInsured = useMemo(() => {
+    if (!activeCase?.cedulaRif) return null;
+    const norm = normalizeCedulaRif(activeCase.cedulaRif) || activeCase.cedulaRif;
+    return insuredList.find((i) => i.cedulaRif === norm) ?? null;
+  }, [activeCase, insuredList]);
+
+  const filteredSidebarCases = useMemo(() => {
+    const q = sidebarSearch.trim().toLowerCase();
+    if (!q) return cases;
+    return cases.filter(
+      (c) =>
+        c.patientName.toLowerCase().includes(q) ||
+        c.cedulaRif.toLowerCase().includes(q) ||
+        c.ramo.toLowerCase().includes(q) ||
+        c.diagnosisOrReason.toLowerCase().includes(q),
+    );
+  }, [cases, sidebarSearch]);
+
+  function notify(msg: string) {
+    setToastMessage(msg);
+  }
+
+  async function processUploadedFiles(fileList: FileList | File[], appendToCurrent: boolean) {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+
+    setIsProcessing(true);
+    const targetCaseId =
+      appendToCurrent && activeCase ? activeCase.id : crypto.randomUUID();
+    const extractedDocs: ExtractedDocument[] = [];
+
+    try {
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        setProgressLabel(`Procesando (${i + 1}/${files.length}): ${file.name}...`);
+
+        const prepared = await prepareFileForOcr(file);
+        const storagePath = supabaseStatus.schemaReady
+          ? await uploadFileToSupabaseStorage(file, targetCaseId)
+          : undefined;
+
+        const apiRes = await fetch('/api/ocr/extract', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filename: file.name,
+            mimeType: prepared.mimeType,
+            base64Data: prepared.base64Data,
+            preExtractedText: prepared.preExtractedText,
+            bcvRate,
+            engineMode,
+          }),
+        });
+
+        if (!apiRes.ok) {
+          throw new Error(`Error al leer ${file.name}`);
+        }
+
+        const payload = (await apiRes.json()) as { document: ExtractedDocument };
+        extractedDocs.push({
+          ...payload.document,
+          previewDataUrl: prepared.previewDataUrl,
+          storagePath,
+        });
+      }
+
+      if (appendToCurrent && activeCase) {
+        const mergedDocs = [...activeCase.documents, ...extractedDocs];
+        const summary = consolidateBatchSummary(mergedDocs);
+        const { missing } = getMissingRequiredDocs(mergedDocs, activeCase.ramo, templates);
+        const updatedCase: CaseRecord = {
+          ...activeCase,
+          patientName:
+            activeCase.patientName === 'Paciente por identificar'
+              ? summary.patientName
+              : activeCase.patientName,
+          cedulaRif: activeCase.cedulaRif || summary.cedulaRif,
+          status: missing.length === 0 ? 'Listo para Aseguradora' : activeCase.status,
+          documents: mergedDocs,
+        };
+
+        setCases((prev) => prev.map((c) => (c.id === updatedCase.id ? updatedCase : c)));
+        setSelectedDocIdx(mergedDocs.length - 1);
+        if (supabaseStatus.schemaReady) await saveCaseToSupabase(updatedCase);
+        notify(`Se agregaron ${extractedDocs.length} documento(s) al caso.`);
+      } else {
+        const summary = consolidateBatchSummary(extractedDocs);
+        const known = insuredList.find((ins) => ins.cedulaRif === summary.cedulaRif);
+        const { missing } = getMissingRequiredDocs(extractedDocs, summary.ramo, templates);
+
+        const newCase: CaseRecord = {
+          id: targetCaseId,
+          insuredId: known?.id ?? null,
+          patientName: known?.fullName || summary.patientName,
+          cedulaRif: summary.cedulaRif,
+          ramo: known?.primaryRamo || summary.ramo,
+          insurer: known?.defaultInsurer || 'Por asignar',
+          eventDate: summary.eventDate,
+          centerOrDoctor: summary.centerOrDoctor,
+          diagnosisOrReason: summary.diagnosisOrReason,
+          bcvRate,
+          status: missing.length === 0 ? 'Listo para Aseguradora' : 'Faltan Recaudos',
+          documents: extractedDocs,
+          createdAt: new Date().toISOString(),
+        };
+
+        setCases((prev) => [newCase, ...prev]);
+        setActiveCaseId(newCase.id);
+        setSelectedDocIdx(0);
+        setStageMode('case');
+
+        if (supabaseStatus.schemaReady) {
+          await saveCaseToSupabase(newCase);
+        }
+
+        if (known) {
+          notify(`Asegurado ${known.fullName} (${known.cedulaRif}) reconocido automáticamente.`);
+        } else if (newCase.cedulaRif) {
+          notify(
+            `Cédula nueva detectada (${newCase.cedulaRif}). Puedes agregar al asegurado en 1 clic.`,
+          );
+        } else {
+          notify('Documentos leídos correctamente. Revisa o completa la cédula si no era visible.');
+        }
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Ocurrió un error al procesar los archivos.');
+    } finally {
+      setIsProcessing(false);
+      setProgressLabel('');
+    }
+  }
+
+  async function loadDemoCase() {
+    const demoId = crypto.randomUUID();
+    const summary = consolidateBatchSummary(DEMO_SAMPLE_DOCS);
+    const demoCase: CaseRecord = {
+      id: demoId,
+      insuredId: null,
+      patientName: summary.patientName,
+      cedulaRif: summary.cedulaRif,
+      ramo: 'Salud / HCM',
+      insurer: 'Seguros Mercantil',
+      eventDate: summary.eventDate,
+      centerOrDoctor: summary.centerOrDoctor,
+      diagnosisOrReason: summary.diagnosisOrReason,
+      bcvRate,
+      status: 'Faltan Recaudos',
+      documents: DEMO_SAMPLE_DOCS.map((d) => ({ ...d, id: crypto.randomUUID() })),
+      createdAt: new Date().toISOString(),
+    };
+
+    setCases((prev) => [demoCase, ...prev]);
+    setActiveCaseId(demoCase.id);
+    setSelectedDocIdx(0);
+    setStageMode('case');
+    if (supabaseStatus.schemaReady) {
+      await saveCaseToSupabase(demoCase);
+    }
+    notify('Caso de ejemplo cargado. Prueba agregar al asegurado, excluir ítems o exportar PDF/Excel.');
+  }
+
+  async function handleConfirmAddInsured() {
+    if (!activeCase || !activeCase.cedulaRif) {
+      notify('Escribe primero un número de Cédula o RIF válido en la ficha del caso.');
+      return;
+    }
+
+    const saved = await registerOrUpdateInsured({
+      cedulaRif: activeCase.cedulaRif,
+      fullName: activeCase.patientName,
+      defaultInsurer: quickInsurerInput,
+      primaryRamo: activeCase.ramo,
+    });
+
+    const record: InsuredRecord = saved ?? {
+      id: crypto.randomUUID(),
+      cedulaRif: normalizeCedulaRif(activeCase.cedulaRif) || activeCase.cedulaRif,
+      fullName: activeCase.patientName,
+      defaultInsurer: quickInsurerInput,
+      primaryRamo: activeCase.ramo,
+    };
+
+    setInsuredList((prev) => [
+      record,
+      ...prev.filter((i) => i.cedulaRif !== record.cedulaRif),
+    ]);
+
+    const updatedCase: CaseRecord = {
+      ...activeCase,
+      insuredId: record.id,
+      insurer: quickInsurerInput || activeCase.insurer,
+    };
+    setCases((prev) => prev.map((c) => (c.id === updatedCase.id ? updatedCase : c)));
+    if (supabaseStatus.schemaReady) {
+      await saveCaseToSupabase(updatedCase);
+    }
+    notify(`¡${record.fullName} (${record.cedulaRif}) guardado en tu Cartera de Asegurados!`);
+  }
+
+  async function updateActiveCase(mutator: (current: CaseRecord) => CaseRecord) {
+    if (!activeCase) return;
+    const updated = mutator(activeCase);
+    setCases((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    if (supabaseStatus.schemaReady) {
+      await saveCaseToSupabase(updated);
+    }
+  }
+
+  async function handleDownloadPdf() {
+    if (!activeCase) return;
+    const bytes = await generateUnifiedExpedientePdf({ ...activeCase, bcvRate });
+    const safeBytes = new Uint8Array(bytes.byteLength);
+    safeBytes.set(bytes);
+    const blob = new Blob([safeBytes], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Expediente_${activeCase.cedulaRif || 'Caso'}.pdf`;
+    link.click();
+    URL.revokeObjectURL(url);
+    notify('PDF único comprimido descargado correctamente.');
+  }
+
+  function handleDownloadExcel() {
+    if (!activeCase) return;
+    const xml = buildExpedienteExcelXml({ ...activeCase, bcvRate });
+    const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Relacion_${activeCase.cedulaRif || 'SegurOCR'}.xls`;
+    link.click();
+    URL.revokeObjectURL(url);
+    notify('Archivo Excel de 3 hojas descargado correctamente.');
+  }
+
+  function handleCopyWhatsapp() {
+    if (!activeCase) return;
+    const msg = buildWhatsappClientMessage({ ...activeCase, bcvRate }, templates);
+    void navigator.clipboard?.writeText(msg);
+    notify('Mensaje copiado al portapapeles listo para pegar en WhatsApp.');
+  }
+
+  const activeTotals = activeCase
+    ? computeCaseTotals(activeCase.documents, bcvRate)
+    : { totalBs: 0, totalUsd: 0 };
+
+  const activeChecklist = activeCase
+    ? getMissingRequiredDocs(activeCase.documents, activeCase.ramo, templates)
+    : { required: [], present: new Set<DocumentCategory>(), missing: [] };
+
+  const activeAlerts = activeCase
+    ? evaluateCrossChecks(activeCase.documents, activeCase.ramo, templates)
+    : [];
+
+  const selectedDoc =
+    activeCase?.documents[selectedDocIdx] ?? activeCase?.documents[0] ?? null;
+
+  return (
+    <div className="max-w-7xl mx-auto p-3 sm:p-5 space-y-4">
+      {/* HEADER */}
+      <header className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-sm shrink-0">
+            SO
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="font-bold text-base text-slate-900 truncate">
+                SegurOCR Venezuela
+              </h1>
+              <span
+                className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                  supabaseStatus.schemaReady
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : 'bg-amber-50 text-amber-700 border border-amber-200'
+                }`}
+              >
+                {supabaseStatus.schemaReady
+                  ? 'Supabase Conectado ✓'
+                  : 'Modo Local (Falta correr SQL en Supabase)'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 truncate">
+              Suelta fotos/PDFs → detecta cédula → extrae fecha, diagnóstico y costos Bs./USD
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs">
+            <span className="text-slate-600 font-medium">BCV:</span>
+            <input
+              type="number"
+              step="0.01"
+              min="1"
+              value={bcvRate}
+              onChange={(e) => {
+                const v = Number.parseFloat(e.target.value);
+                if (Number.isFinite(v) && v > 0) setBcvRate(v);
+              }}
+              className="w-18 bg-white border border-slate-300 rounded px-1.5 py-0.5 font-mono font-semibold text-slate-900"
+            />
+            <span className="text-slate-500">Bs/$</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setGlobalView('main')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              globalView === 'main'
+                ? 'bg-blue-600 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            Mesa Principal
+          </button>
+          <button
+            type="button"
+            onClick={() => setGlobalView('crm')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              globalView === 'crm'
+                ? 'bg-blue-600 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            Tabla CRM ({cases.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setGlobalView('templates')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              globalView === 'templates'
+                ? 'bg-blue-600 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            Plantillas
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSettings(true)}
+            className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-200 cursor-pointer"
+          >
+            ⚙ Motor OCR
+          </button>
+        </div>
+      </header>
+
+      {/* AVISO SI FALTA CORRER EL SQL EN SUPABASE */}
+      {!supabaseStatus.schemaReady && supabaseStatus.errorHint && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <strong>Aviso Supabase:</strong> {supabaseStatus.errorHint} (Mientras tanto puedes probar todo en pantalla sin bloqueos).
+          </span>
+        </div>
+      )}
+
+      {/* TOAST */}
+      {toastMessage && (
+        <div className="bg-blue-50 border border-blue-200 text-blue-950 rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-3">
+          <span className="font-medium">{toastMessage}</span>
+          <button
+            type="button"
+            onClick={() => setToastMessage('')}
+            className="font-bold text-blue-700 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* VISTA PRINCIPAL ESTILO WHATSAPP WEB                               */}
+      {/* ================================================================= */}
+      {globalView === 'main' && (
+        <main className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* BARRA IZQUIERDA */}
+          <aside className="lg:col-span-4 xl:col-span-3 bg-white border border-slate-200 rounded-xl p-3 space-y-3 self-start shadow-xs">
+            <button
+              type="button"
+              onClick={() => setStageMode('dropzone')}
+              className="w-full bg-blue-600 text-white py-2.5 px-3 rounded-lg text-xs font-bold hover:bg-blue-700 transition cursor-pointer"
+            >
+              + Cargar Documentos Nuevos
+            </button>
+
+            <input
+              type="text"
+              value={sidebarSearch}
+              onChange={(e) => setSidebarSearch(e.target.value)}
+              placeholder="Buscar asegurado o cédula..."
+              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+            />
+
+            <div className="flex items-center justify-between text-xs text-slate-500 px-1">
+              <span className="font-semibold uppercase">Casos Recientes</span>
+              <span className="font-mono">{filteredSidebarCases.length}</span>
+            </div>
+
+            <div className="space-y-1.5 max-h-[520px] overflow-y-auto">
+              {filteredSidebarCases.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-6">
+                  Aún no hay casos cargados. Suelta tus primeros archivos a la derecha.
+                </p>
+              ) : (
+                filteredSidebarCases.map((c) => {
+                  const isActive = stageMode === 'case' && activeCase?.id === c.id;
+                  const ready =
+                    c.status === 'Listo para Aseguradora' || c.status === 'Enviado';
+                  return (
+                    <div
+                      key={c.id}
+                      onClick={() => {
+                        setActiveCaseId(c.id);
+                        setSelectedDocIdx(0);
+                        setStageMode('case');
+                      }}
+                      className={`p-2.5 rounded-lg border cursor-pointer transition ${
+                        isActive
+                          ? 'bg-blue-50 border-blue-500'
+                          : 'bg-white border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold truncate text-slate-900">
+                          {c.patientName}
+                        </span>
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            ready ? 'bg-emerald-500' : 'bg-amber-500'
+                          }`}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-xs text-slate-500 mt-0.5">
+                        <span className="font-mono">{c.cedulaRif || 'Sin CI'}</span>
+                        <span>{c.ramo}</span>
+                      </div>
+                      <div className="text-xs text-slate-500 truncate mt-0.5">
+                        {c.diagnosisOrReason}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+
+          {/* PANEL DERECHO */}
+          <section className="lg:col-span-8 xl:col-span-9 space-y-4">
+            {/* CAJA DE CARGA SIN FORMULARIOS */}
+            {(stageMode === 'dropzone' || !activeCase) && (
+              <div
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (e.dataTransfer.files.length > 0) {
+                    void processUploadedFiles(e.dataTransfer.files, false);
+                  }
+                }}
+                className="bg-white border-2 border-dashed border-blue-400 rounded-xl p-8 text-center space-y-4 shadow-xs"
+              >
+                <span className="inline-block px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold">
+                  Cero registro manual · Todos los ramos
+                </span>
+                <h2 className="text-lg sm:text-xl font-bold text-slate-900 max-w-xl mx-auto">
+                  Arrastra aquí las fotos de WhatsApp o PDFs del cliente
+                </h2>
+                <p className="text-xs text-slate-500 max-w-xl mx-auto">
+                  Sube Cédula, Informe Médico, Récipe, Exámenes, Facturas o Presupuestos. El sistema lee todo gratis con <strong>Unlimited-OCR / Workers AI</strong>, detecta si la cédula es nueva y extrae fechas, diagnósticos y montos Bs./USD.
+                </p>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept="image/*,.pdf,.txt"
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files) {
+                      void processUploadedFiles(e.target.files, false);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+
+                <div className="flex flex-wrap justify-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="bg-blue-600 text-white px-5 py-2.5 rounded-lg text-xs font-bold hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    {isProcessing
+                      ? 'Procesando documentos...'
+                      : 'Seleccionar Fotos o PDFs Reales de tu PC'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => void loadDemoCase()}
+                    className="bg-slate-100 text-slate-800 border border-slate-300 px-4 py-2.5 rounded-lg text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                  >
+                    Cargar Caso Demo Completo (Probar en 1 clic)
+                  </button>
+                </div>
+
+                {isProcessing && (
+                  <div className="max-w-md mx-auto pt-3 text-xs text-blue-700 font-medium">
+                    ⏳ {progressLabel}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* VISTA DEL CASO ACTIVO */}
+            {stageMode === 'case' && activeCase && (
+              <div className="space-y-4">
+                {/* 1. BANNER DE AUTO-DETECCIÓN DE CÉDULA */}
+                {!matchingInsured && (
+                  <div className="bg-amber-50 border-l-4 border-amber-500 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1 text-xs">
+                      <div className="font-bold text-amber-800 uppercase">
+                        {activeCase.cedulaRif
+                          ? `Nueva Cédula Detectada (${activeCase.cedulaRif})`
+                          : 'Persona no vinculada a Cartera'}
+                      </div>
+                      <div className="text-sm font-bold text-slate-900">
+                        {activeCase.patientName} no está en tu Cartera de Asegurados. ¿Agregar en 1 clic?
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <input
+                        type="text"
+                        value={quickInsurerInput}
+                        onChange={(e) => setQuickInsurerInput(e.target.value)}
+                        placeholder="Aseguradora (ej. Mercantil)"
+                        className="bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleConfirmAddInsured()}
+                        className="bg-blue-600 text-white px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-blue-700 cursor-pointer"
+                      >
+                        ✓ Sí, Agregar Asegurado
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* 2. FICHA EJECUTIVA BÁSICA */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4 shadow-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
+                    <div className="space-y-1 flex-1 min-w-[220px]">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <select
+                          value={activeCase.ramo}
+                          onChange={(e) =>
+                            void updateActiveCase((c) => ({
+                              ...c,
+                              ramo: e.target.value as RamoType,
+                            }))
+                          }
+                          className="text-xs px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-semibold border border-blue-200"
+                        >
+                          <option value="Salud / HCM">Salud / HCM</option>
+                          <option value="Automóvil">Automóvil</option>
+                          <option value="Patrimonial / Pólizas">Patrimonial / Pólizas</option>
+                        </select>
+                        <span className="text-xs text-slate-500">
+                          {matchingInsured ? '✓ En Cartera de Asegurados' : 'Lectura reciente'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={activeCase.patientName}
+                          onChange={(e) =>
+                            void updateActiveCase((c) => ({ ...c, patientName: e.target.value }))
+                          }
+                          className="text-base font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                          placeholder="Nombre del paciente / asegurado"
+                        />
+                        <input
+                          type="text"
+                          value={activeCase.cedulaRif}
+                          onChange={(e) =>
+                            void updateActiveCase((c) => ({ ...c, cedulaRif: e.target.value }))
+                          }
+                          className="text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                          placeholder="Cédula o RIF (ej. V-18452910)"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={activeCase.status}
+                        onChange={(e) =>
+                          void updateActiveCase((c) => ({
+                            ...c,
+                            status: e.target.value as CaseStatus,
+                          }))
+                        }
+                        className="bg-slate-100 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
+                      >
+                        <option value="Faltan Recaudos">Faltan Recaudos</option>
+                        <option value="En Revisión">En Revisión</option>
+                        <option value="Listo para Aseguradora">Listo para Aseguradora</option>
+                        <option value="Enviado">Enviado</option>
+                        <option value="Cerrado">Cerrado</option>
+                      </select>
+
+                      <input
+                        ref={addMoreInputRef}
+                        type="file"
+                        multiple
+                        accept="image/*,.pdf,.txt"
+                        className="hidden"
+                        onChange={(e) => {
+                          if (e.target.files) {
+                            void processUploadedFiles(e.target.files, true);
+                            e.target.value = '';
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={isProcessing}
+                        onClick={() => addMoreInputRef.current?.click()}
+                        className="px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-300 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                      >
+                        + Agregar foto al caso
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 4 TARJETAS DE PARÁMETROS BÁSICOS */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1">
+                      <div className="text-slate-500">Fecha Consulta / Evento</div>
+                      <input
+                        type="text"
+                        value={activeCase.eventDate}
+                        onChange={(e) =>
+                          void updateActiveCase((c) => ({ ...c, eventDate: e.target.value }))
+                        }
+                        className="w-full font-bold font-mono text-sm bg-white border border-slate-200 rounded px-2 py-0.5"
+                      />
+                      <input
+                        type="text"
+                        value={activeCase.centerOrDoctor}
+                        onChange={(e) =>
+                          void updateActiveCase((c) => ({
+                            ...c,
+                            centerOrDoctor: e.target.value,
+                          }))
+                        }
+                        className="w-full text-slate-600 bg-white border border-slate-200 rounded px-2 py-0.5"
+                        placeholder="Clínica / Médico / Taller"
+                      />
+                    </div>
+
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 sm:col-span-2 space-y-1">
+                      <div className="text-slate-500">Diagnóstico / Estudio / Motivo</div>
+                      <textarea
+                        rows={2}
+                        value={activeCase.diagnosisOrReason}
+                        onChange={(e) =>
+                          void updateActiveCase((c) => ({
+                            ...c,
+                            diagnosisOrReason: e.target.value,
+                          }))
+                        }
+                        className="w-full font-semibold text-slate-900 bg-white border border-slate-200 rounded px-2 py-1"
+                      />
+                      <div className="text-slate-500">
+                        {activeChecklist.missing.length === 0
+                          ? `✓ Recaudos completos (${activeChecklist.required.length}/${activeChecklist.required.length})`
+                          : `Falta: ${activeChecklist.missing.join(', ')}`}
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
+                      <div className="text-slate-500">Costo Reconocido (BCV {bcvRate})</div>
+                      <div className="font-bold font-mono text-base text-blue-600 mt-1">
+                        {activeTotals.totalBs > 0
+                          ? formatUsd(activeTotals.totalUsd)
+                          : 'Sin factura'}
+                      </div>
+                      <div className="font-mono text-slate-500 mt-0.5">
+                        {activeTotals.totalBs > 0
+                          ? formatBs(activeTotals.totalBs)
+                          : 'Solo lectura documental'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* ACCIONES DIRECTAS */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeCase.documents.map((doc, idx) => (
+                        <button
+                          key={doc.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedDocIdx(idx);
+                            setDetailTab('docs');
+                          }}
+                          className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-xs font-medium hover:border-blue-500 cursor-pointer"
+                        >
+                          📄 {doc.category}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCopyWhatsapp}
+                        className="px-3 py-2 rounded-lg bg-slate-100 border border-slate-300 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                      >
+                        Copiar WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDownloadExcel}
+                        className="px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 text-xs font-semibold hover:bg-emerald-100 cursor-pointer"
+                      >
+                        Descargar Excel (.xls)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadPdf()}
+                        className="px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 cursor-pointer"
+                      >
+                        Descargar PDF Único
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. PESTAÑAS DE PROFUNDIDAD */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4 shadow-xs">
+                  <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap border-b border-slate-200 pb-2.5">
+                    {(
+                      [
+                        ['cruce', `Auditoría y Checklist (${activeAlerts.length})`],
+                        ['docs', `Visor Documento vs. OCR (${activeCase.documents.length})`],
+                        ['montos', 'Desglose Bs. / USD (Excluir ítems)'],
+                        ['pdf', 'Mensaje WhatsApp y Orden PDF'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setDetailTab(key)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                          detailTab === key
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* PESTAÑA CRUCE */}
+                  {detailTab === 'cruce' && (
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                      <div className="md:col-span-7 space-y-2">
+                        <h3 className="text-xs font-bold uppercase text-slate-500">
+                          Auditoría Cruzada entre Documentos
+                        </h3>
+                        {activeAlerts.map((a, i) => (
+                          <div
+                            key={i}
+                            className={`rounded-lg p-3 text-xs border-l-4 ${
+                              a.type === 'warning'
+                                ? 'bg-amber-50 border-amber-500 text-amber-950'
+                                : a.type === 'success'
+                                  ? 'bg-emerald-50 border-emerald-500 text-emerald-950'
+                                  : 'bg-blue-50 border-blue-500 text-blue-950'
+                            }`}
+                          >
+                            <div className="font-bold">{a.title}</div>
+                            <div className="mt-0.5 opacity-90">{a.detail}</div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="md:col-span-5 space-y-2">
+                        <h3 className="text-xs font-bold uppercase text-slate-500">
+                          Checklist del Trámite ({activeCase.ramo})
+                        </h3>
+                        {activeChecklist.required.map((req) => {
+                          const ok = activeChecklist.present.has(req);
+                          return (
+                            <div
+                              key={req}
+                              className="flex items-center justify-between py-1.5 px-3 rounded bg-slate-50 border border-slate-200 text-xs"
+                            >
+                              <span>{req}</span>
+                              <span
+                                className={`font-semibold ${
+                                  ok ? 'text-emerald-700' : 'text-amber-700'
+                                }`}
+                              >
+                                {ok ? '✓ Recibido' : 'Pendiente'}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* PESTAÑA VISOR DOCUMENTO VS OCR */}
+                  {detailTab === 'docs' && selectedDoc && (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {activeCase.documents.map((d, idx) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => setSelectedDocIdx(idx)}
+                            className={`px-2.5 py-1 rounded text-xs font-semibold cursor-pointer ${
+                              idx === selectedDocIdx
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {d.category} ({d.filename})
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                        <div className="md:col-span-5 bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+                          <div className="flex justify-between text-xs text-slate-500">
+                            <span className="font-mono truncate">{selectedDoc.filename}</span>
+                            <span className="font-mono">{selectedDoc.ocrEngineUsed}</span>
+                          </div>
+                          {selectedDoc.previewDataUrl ? (
+                            <img
+                              src={selectedDoc.previewDataUrl}
+                              alt={selectedDoc.filename}
+                              className="w-full max-h-80 object-contain rounded border border-slate-300 bg-white"
+                            />
+                          ) : (
+                            <div className="bg-white border border-slate-200 rounded p-3 text-xs font-mono whitespace-pre-wrap max-h-72 overflow-y-auto">
+                              {selectedDoc.rawOcrText}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="md:col-span-7 space-y-2.5 text-xs">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block text-slate-500 mb-1">Clasificación</label>
+                              <select
+                                value={selectedDoc.category}
+                                onChange={(e) => {
+                                  const val = e.target.value as DocumentCategory;
+                                  void updateActiveCase((c) => ({
+                                    ...c,
+                                    documents: c.documents.map((d, idx) =>
+                                      idx === selectedDocIdx ? { ...d, category: val } : d,
+                                    ),
+                                  }));
+                                }}
+                                className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-semibold"
+                              >
+                                {DOCUMENT_CATEGORIES.map((cat) => (
+                                  <option key={cat} value={cat}>
+                                    {cat}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-slate-500 mb-1">Fecha Documento</label>
+                              <input
+                                type="text"
+                                value={selectedDoc.date}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  void updateActiveCase((c) => ({
+                                    ...c,
+                                    documents: c.documents.map((d, idx) =>
+                                      idx === selectedDocIdx ? { ...d, date: val } : d,
+                                    ),
+                                  }));
+                                }}
+                                className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="block text-slate-500 mb-1">
+                                Diagnóstico / Hallazgo / Concepto Extraído
+                              </label>
+                              <input
+                                type="text"
+                                value={selectedDoc.diagnosisOrDetail}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  void updateActiveCase((c) => ({
+                                    ...c,
+                                    documents: c.documents.map((d, idx) =>
+                                      idx === selectedDocIdx
+                                        ? { ...d, diagnosisOrDetail: val }
+                                        : d,
+                                    ),
+                                  }));
+                                }}
+                                className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-slate-500 mb-1">
+                              Texto Íntegro Extraído por OCR:
+                            </label>
+                            <textarea
+                              rows={5}
+                              value={selectedDoc.rawOcrText}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                void updateActiveCase((c) => ({
+                                  ...c,
+                                  documents: c.documents.map((d, idx) =>
+                                    idx === selectedDocIdx ? { ...d, rawOcrText: val } : d,
+                                  ),
+                                }));
+                              }}
+                              className="w-full bg-slate-50 border border-slate-300 rounded p-2.5 font-mono text-xs"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* PESTAÑA MONTOS */}
+                  {detailTab === 'montos' && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500">
+                            <th className="py-2 pr-2">Incluir</th>
+                            <th className="py-2 px-2">Concepto / Ítem</th>
+                            <th className="py-2 px-2">Archivo</th>
+                            <th className="py-2 px-2 text-right">Monto Bs.</th>
+                            <th className="py-2 pl-2 text-right">Equiv. USD</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {activeCase.documents.flatMap((doc, dIdx) =>
+                            doc.items.map((it, iIdx) => (
+                              <tr
+                                key={it.id}
+                                className={`border-b border-slate-100 ${
+                                  it.included ? '' : 'opacity-50 line-through'
+                                }`}
+                              >
+                                <td className="py-2 pr-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={it.included}
+                                    onChange={() =>
+                                      void updateActiveCase((c) => ({
+                                        ...c,
+                                        documents: c.documents.map((d, idx1) =>
+                                          idx1 !== dIdx
+                                            ? d
+                                            : {
+                                                ...d,
+                                                items: d.items.map((item, idx2) =>
+                                                  idx2 !== iIdx
+                                                    ? item
+                                                    : { ...item, included: !item.included },
+                                                ),
+                                              },
+                                        ),
+                                      }))
+                                    }
+                                    className="cursor-pointer"
+                                  />
+                                </td>
+                                <td className="py-2 px-2 font-medium">{it.concept}</td>
+                                <td className="py-2 px-2 text-slate-500">{doc.filename}</td>
+                                <td className="py-2 px-2 text-right font-mono">
+                                  {formatBs(it.amountBs)}
+                                </td>
+                                <td className="py-2 pl-2 text-right font-mono font-bold text-blue-700">
+                                  {formatUsd(convertBsToUsd(it.amountBs, bcvRate))}
+                                </td>
+                              </tr>
+                            )),
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {/* PESTAÑA WHATSAPP Y ORDEN PDF */}
+                  {detailTab === 'pdf' && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                      <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2">
+                        <div className="font-bold">Documentos que entrarán al PDF Único:</div>
+                        <ol className="list-decimal list-inside space-y-1 text-slate-600">
+                          {activeCase.documents.map((d) => (
+                            <li key={d.id}>
+                              <strong>{d.category}</strong> — {d.filename}
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                      <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2">
+                        <div className="flex justify-between items-center">
+                          <span className="font-bold">Mensaje listo para WhatsApp:</span>
+                          <button
+                            type="button"
+                            onClick={handleCopyWhatsapp}
+                            className="px-2 py-0.5 rounded bg-blue-600 text-white font-semibold cursor-pointer"
+                          >
+                            Copiar
+                          </button>
+                        </div>
+                        <textarea
+                          readOnly
+                          rows={4}
+                          value={buildWhatsappClientMessage(
+                            { ...activeCase, bcvRate },
+                            templates,
+                          )}
+                          className="w-full bg-white border border-slate-300 rounded p-2 text-xs"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        </main>
+      )}
+
+      {/* TABLA CRM GLOBAL */}
+      {globalView === 'crm' && (
+        <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs">
+          <h2 className="text-base font-bold">Tablero CRM de Asegurados y Reclamos</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2 pr-3">Asegurado / Cédula</th>
+                  <th className="py-2 px-3">Ramo / Aseguradora</th>
+                  <th className="py-2 px-3">Diagnóstico / Motivo</th>
+                  <th className="py-2 px-3 text-right">Total USD</th>
+                  <th className="py-2 px-3">Estatus</th>
+                  <th className="py-2 pl-3 text-right">Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cases.map((c) => {
+                  const t = computeCaseTotals(c.documents, bcvRate);
+                  return (
+                    <tr key={c.id} className="border-b border-slate-100 hover:bg-slate-50">
+                      <td className="py-2.5 pr-3">
+                        <div className="font-bold">{c.patientName}</div>
+                        <div className="font-mono text-slate-500">{c.cedulaRif}</div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {c.ramo} · <span className="text-slate-500">{c.insurer}</span>
+                      </td>
+                      <td className="py-2.5 px-3">{c.diagnosisOrReason}</td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold">
+                        {formatUsd(t.totalUsd)}
+                      </td>
+                      <td className="py-2.5 px-3">{c.status}</td>
+                      <td className="py-2.5 pl-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveCaseId(c.id);
+                            setStageMode('case');
+                            setGlobalView('main');
+                          }}
+                          className="px-2.5 py-1 rounded bg-blue-600 text-white font-semibold cursor-pointer"
+                        >
+                          Abrir
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* PLANTILLAS ABIERTAS */}
+      {globalView === 'templates' && (
+        <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold">Plantillas Abiertas Multi-Ramo</h2>
+            <button
+              type="button"
+              onClick={() =>
+                setTemplates((prev) => [
+                  ...prev,
+                  {
+                    id: crypto.randomUUID(),
+                    name: 'Fianzas / Corporativo (Personalizada)',
+                    ramo: 'Patrimonial / Pólizas',
+                    requiredDocs: [
+                      'Cédula de Identidad',
+                      'Presupuesto / Cotización',
+                      'Soporte General',
+                    ],
+                    description: 'Plantilla creada por el corredor.',
+                  },
+                ])
+              }
+              className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer"
+            >
+              + Agregar Plantilla
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {templates.map((t) => (
+              <div
+                key={t.id}
+                className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs"
+              >
+                <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">
+                  {t.ramo}
+                </span>
+                <div className="font-bold text-sm">{t.name}</div>
+                <p className="text-slate-500">{t.description}</p>
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {t.requiredDocs.map((d) => (
+                    <span
+                      key={d}
+                      className="px-2 py-0.5 rounded bg-white border border-slate-200"
+                    >
+                      {d}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* MODAL CONFIGURACIÓN MOTOR OCR */}
+      {showSettings && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-4 space-y-3 text-xs">
+            <div className="flex justify-between items-center">
+              <h3 className="text-sm font-bold">Preferencia de Motor OCR Gratuito</h3>
+              <button
+                type="button"
+                onClick={() => setShowSettings(false)}
+                className="font-bold text-slate-500 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <select
+              value={engineMode}
+              onChange={(e) => setEngineMode(e.target.value as OcrEngineMode)}
+              className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-semibold"
+            >
+              <option value="auto">
+                Automático Recomendado (Unlimited-OCR + Cloudflare Workers AI)
+              </option>
+              <option value="unlimited-ocr">Priorizar Unlimited-OCR (Hugging Face Space)</option>
+              <option value="workers-ai">Priorizar Cloudflare Workers AI Vision</option>
+              <option value="heuristic">Parser Heurístico Rápido (Texto / PDF digital)</option>
+            </select>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowSettings(false)}
+                className="px-4 py-1.5 rounded-lg bg-blue-600 text-white font-semibold cursor-pointer"
+              >
+                Guardar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,30 @@
+{
+  // Configuración Cloudflare Workers + Static Assets + Workers AI
+  "name": "segurocr",
+  "main": "src/presentation/api/worker.ts",
+  "compatibility_date": "2025-03-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "ai": {
+    "binding": "AI",
+    "remote": false
+  },
+  "vars": {
+    "UNLIMITED_OCR_SPACE_URL": "https://baidu-unlimited-ocr-2.hf.space"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  }
+}

@@ -1,0 +1,111 @@
+import { z } from 'zod';
+
+export const RamoSchema = z.enum([
+  'Salud / HCM',
+  'Automóvil',
+  'Patrimonial / Pólizas',
+]);
+export type RamoType = z.infer<typeof RamoSchema>;
+
+export const CaseStatusSchema = z.enum([
+  'Faltan Recaudos',
+  'En Revisión',
+  'Listo para Aseguradora',
+  'Enviado',
+  'Cerrado',
+]);
+export type CaseStatus = z.infer<typeof CaseStatusSchema>;
+
+export const DocumentCategorySchema = z.enum([
+  'Cédula de Identidad',
+  'Informe Médico',
+  'Récipe / Orden Médica',
+  'Análisis / Examen',
+  'Factura / Recibo',
+  'Carnet / Licencia',
+  'Presupuesto / Cotización',
+  'Soporte General',
+]);
+export type DocumentCategory = z.infer<typeof DocumentCategorySchema>;
+
+export const OcrEngineModeSchema = z.enum([
+  'auto',
+  'unlimited-ocr',
+  'workers-ai',
+  'heuristic',
+]);
+export type OcrEngineMode = z.infer<typeof OcrEngineModeSchema>;
+
+export const ExpenseItemSchema = z.object({
+  id: z.string(),
+  concept: z.string().min(1),
+  amountBs: z.number().nonnegative(),
+  included: z.boolean().default(true),
+});
+export type ExpenseItem = z.infer<typeof ExpenseItemSchema>;
+
+export const ExtractedDocumentSchema = z.object({
+  id: z.string(),
+  filename: z.string().min(1),
+  mimeType: z.string().default('image/jpeg'),
+  previewDataUrl: z.string().optional(),
+  storagePath: z.string().optional(),
+  category: DocumentCategorySchema,
+  personName: z.string().default(''),
+  cedulaRif: z.string().default(''),
+  birthDate: z.string().optional(),
+  date: z.string().default(''),
+  providerOrCenter: z.string().default(''),
+  diagnosisOrDetail: z.string().default(''),
+  rawOcrText: z.string().default(''),
+  ocrEngineUsed: z.string().default('heuristic'),
+  items: z.array(ExpenseItemSchema).default([]),
+  totalBs: z.number().nonnegative().default(0),
+});
+export type ExtractedDocument = z.infer<typeof ExtractedDocumentSchema>;
+
+export const CrossCheckAlertSchema = z.object({
+  type: z.enum(['warning', 'success', 'info']),
+  title: z.string(),
+  detail: z.string(),
+});
+export type CrossCheckAlert = z.infer<typeof CrossCheckAlertSchema>;
+
+export const InsuredRecordSchema = z.object({
+  id: z.string(),
+  cedulaRif: z.string().min(3),
+  fullName: z.string().min(2),
+  birthDate: z.string().optional(),
+  defaultInsurer: z.string().default('Por asignar'),
+  primaryRamo: RamoSchema.default('Salud / HCM'),
+  createdAt: z.string().optional(),
+});
+export type InsuredRecord = z.infer<typeof InsuredRecordSchema>;
+
+export const CaseRecordSchema = z.object({
+  id: z.string(),
+  insuredId: z.string().nullable().optional(),
+  patientName: z.string(),
+  cedulaRif: z.string(),
+  titularName: z.string().optional(),
+  ramo: RamoSchema,
+  insurer: z.string().default('Por asignar'),
+  eventDate: z.string(),
+  centerOrDoctor: z.string(),
+  diagnosisOrReason: z.string(),
+  bcvRate: z.number().positive(),
+  status: CaseStatusSchema,
+  documents: z.array(ExtractedDocumentSchema),
+  createdAt: z.string().optional(),
+});
+export type CaseRecord = z.infer<typeof CaseRecordSchema>;
+
+export const OcrExtractRequestSchema = z.object({
+  filename: z.string().min(1).max(260),
+  mimeType: z.string().min(3).max(120),
+  base64Data: z.string().max(10_500_000).optional(),
+  preExtractedText: z.string().max(250_000).optional(),
+  bcvRate: z.number().positive().default(64.5),
+  engineMode: OcrEngineModeSchema.default('auto'),
+});
+export type OcrExtractRequest = z.infer<typeof OcrExtractRequestSchema>;

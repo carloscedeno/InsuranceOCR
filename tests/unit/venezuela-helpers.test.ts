@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildWhatsappClientMessage,
+  computeCaseTotals,
+  consolidateBatchSummary,
+  convertBsToUsd,
+  evaluateCrossChecks,
+  normalizeCedulaRif,
+} from '../../src/core/venezuela-helpers';
+import {
+  buildStructuredDocFromRawOcr,
+  classifyDocumentByText,
+  extractAmountsFromText,
+  extractCedulaFromText,
+} from '../../src/core/parser-fallback';
+
+describe('venezuela-helpers y parser-fallback (Core puro)', () => {
+  it('normaliza cédulas con puntos, espacios y RIF jurídico venezolano', () => {
+    expect(normalizeCedulaRif('v-18.452.910')).toBe('V-18452910');
+    expect(normalizeCedulaRif('19882410')).toBe('V-19882410');
+    expect(normalizeCedulaRif('j 40129384-1')).toBe('J-40129384-1');
+    expect(normalizeCedulaRif('E-81234567')).toBe('E-81234567');
+  });
+
+  it('convierte montos en Bolívares a USD según tasa BCV y excluye ítems desmarcados', () => {
+    expect(convertBsToUsd(6450, 64.5)).toBe(100);
+
+    const doc = buildStructuredDocFromRawOcr({
+      id: 'd1',
+      filename: 'recibo_farmacia.jpg',
+      mimeType: 'image/jpeg',
+      rawText:
+        'FARMATODO C.A.\nCliente: Maria Gomez CI: V-18.452.910\nFecha: 05/12/2026\nTotal a pagar Bs. 3.225,00',
+      bcvRate: 64.5,
+      engineUsed: 'unlimited-ocr',
+    });
+
+    expect(doc.category).toBe('Factura / Recibo');
+    expect(doc.cedulaRif).toBe('V-18452910');
+    expect(doc.date).toBe('05/12/2026');
+    expect(doc.totalBs).toBe(3225);
+
+    const totals = computeCaseTotals([doc], 64.5);
+    expect(totals.totalBs).toBe(3225);
+    expect(totals.totalUsd).toBe(50);
+
+    // Desmarcar ítem debe llevar el total reconocido a 0
+    doc.items[0].included = false;
+    expect(computeCaseTotals([doc], 64.5).totalUsd).toBe(0);
+  });
+
+  it('clasifica documentos médicos, cédulas y análisis correctamente', () => {
+    expect(
+      classifyDocumentByText(
+        'REPÚBLICA BOLIVARIANA DE VENEZUELA - CÉDULA DE IDENTIDAD',
+        'foto1.jpg',
+      ),
+    ).toBe('Cédula de Identidad');
+
+    expect(
+      classifyDocumentByText(
+        'INFORME MÉDICO - IDX: Bronquitis aguda bacteriana',
+        'doc2.jpg',
+      ),
+    ).toBe('Informe Médico');
+
+    expect(
+      classifyDocumentByText(
+        'LABORATORIO CLÍNICO - Hematología completa - Leucocitos 12.400',
+        'lab.pdf',
+      ),
+    ).toBe('Análisis / Examen');
+  });
+
+  it('consolida lote sin registro previo, detecta alertas y redacta mensaje de WhatsApp', () => {
+    const cedulaDoc = buildStructuredDocFromRawOcr({
+      id: '1',
+      filename: 'cedula.jpg',
+      mimeType: 'image/jpeg',
+      rawText:
+        'REPÚBLICA BOLIVARIANA DE VENEZUELA\nCÉDULA DE IDENTIDAD V-19.882.410\nAPELLIDOS: SALAZAR\nNOMBRES: PEDRO\nNACIMIENTO: 09/11/1991',
+      bcvRate: 64.5,
+      engineUsed: 'unlimited-ocr',
+    });
+
+    const informeDoc = buildStructuredDocFromRawOcr({
+      id: '2',
+      filename: 'informe.jpg',
+      mimeType: 'image/jpeg',
+      rawText:
+        'CLÍNICA EL ÁVILA\nPaciente: Pedro Salazar\nCI: V-19.882.410\nFecha: 05/12/2026\nDiagnóstico: Gastritis aguda erosiva',
+      bcvRate: 64.5,
+      engineUsed: 'unlimited-ocr',
+    });
+
+    const facturaDoc = buildStructuredDocFromRawOcr({
+      id: '3',
+      filename: 'factura.jpg',
+      mimeType: 'image/jpeg',
+      rawText: 'FARMATODO\nFecha: 05/12/2026\nCI: V-19.882.410\nTotal Pagado: Bs. 1.290,00',
+      bcvRate: 64.5,
+      engineUsed: 'unlimited-ocr',
+    });
+    facturaDoc.items = [
+      { id: 'x1', concept: 'Protector Solar FPS 50', amountBs: 1290, included: true },
+    ];
+
+    const docs = [cedulaDoc, informeDoc, facturaDoc];
+    const summary = consolidateBatchSummary(docs);
+    expect(summary.cedulaRif).toBe('V-19882410');
+    expect(summary.patientName).toContain('PEDRO');
+    expect(summary.diagnosisOrReason).toContain('Gastritis aguda erosiva');
+
+    const alerts = evaluateCrossChecks(docs, 'Salud / HCM');
+    expect(alerts.some((a) => a.type === 'warning' && a.title.includes('Protector Solar'))).toBe(
+      true,
+    );
+
+    const wa = buildWhatsappClientMessage({
+      patientName: 'Pedro Salazar',
+      ramo: 'Salud / HCM',
+      insurer: 'Seguros Mercantil',
+      eventDate: '05/12/2026',
+      bcvRate: 64.5,
+      documents: docs,
+    });
+    expect(wa).toContain('Hola Pedro');
+    expect(wa).toContain('Récipe / Orden Médica');
+  });
+
+  it('extrae cédula y montos en formato venezolano e internacional', () => {
+    expect(extractCedulaFromText('Paciente Juan Perez C.I.: 14.890.112')).toBe('V-14890112');
+    expect(extractAmountsFromText('Monto Total: Bs. 12.450,75', 60).totalBs).toBe(12450.75);
+    expect(extractAmountsFromText('Total: $50.00', 64.5).totalBs).toBe(3225);
+  });
+});

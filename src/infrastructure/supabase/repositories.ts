@@ -1,0 +1,249 @@
+import type {
+  CaseRecord,
+  CaseStatus,
+  ExtractedDocument,
+  InsuredRecord,
+  RamoType,
+} from '../../shared/schemas';
+import { normalizeCedulaRif } from '../../core/venezuela-helpers';
+import { getSupabaseClient } from './client';
+
+export interface SupabaseSyncStatus {
+  connected: boolean;
+  schemaReady: boolean;
+  errorHint?: string;
+}
+
+interface DbInsuredRow {
+  id: string;
+  cedula_rif: string;
+  nombre_completo: string;
+  fecha_nacimiento: string | null;
+  aseguradora_habitual: string | null;
+  ramo_principal: string | null;
+  created_at: string;
+}
+
+interface DbDocRow {
+  id: string;
+  nombre_archivo: string;
+  storage_path: string | null;
+  tipo_documento: ExtractedDocument['category'];
+  fecha_documento: string | null;
+  proveedor_emisor: string | null;
+  persona_detectada: string | null;
+  cedula_detectada: string | null;
+  diagnostico_o_detalle: string | null;
+  texto_ocr: string | null;
+  items_json: ExtractedDocument['items'] | null;
+  monto_bs: number | string | null;
+}
+
+interface DbCaseRow {
+  id: string;
+  asegurado_id: string | null;
+  paciente_nombre: string;
+  cedula_rif: string;
+  titular_nombre: string | null;
+  ramo: RamoType;
+  aseguradora: string;
+  fecha_evento: string | null;
+  centro_o_medico: string | null;
+  diagnostico_motivo: string | null;
+  tasa_bcv: number | string;
+  estatus: CaseStatus;
+  created_at: string;
+  documentos?: DbDocRow[];
+}
+
+export async function checkSupabaseHealth(): Promise<SupabaseSyncStatus> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return {
+      connected: false,
+      schemaReady: false,
+      errorHint: 'Faltan VITE_SUPABASE_URL o VITE_SUPABASE_PUBLISHABLE_KEY en .env',
+    };
+  }
+
+  const { error } = await supabase.from('asegurados').select('id').limit(1);
+  if (error) {
+    return {
+      connected: true,
+      schemaReady: false,
+      errorHint:
+        'Conectado a Supabase, pero faltan las tablas. Ejecuta scripts/supabase_init.sql en el SQL Editor.',
+    };
+  }
+
+  return { connected: true, schemaReady: true };
+}
+
+export async function listInsuredFromSupabase(): Promise<InsuredRecord[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from('asegurados')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error || !data) return [];
+
+  return (data as DbInsuredRow[]).map((row) => ({
+    id: row.id,
+    cedulaRif: row.cedula_rif,
+    fullName: row.nombre_completo,
+    birthDate: row.fecha_nacimiento ?? undefined,
+    defaultInsurer: row.aseguradora_habitual ?? 'Por asignar',
+    primaryRamo: (row.ramo_principal as RamoType) ?? 'Salud / HCM',
+    createdAt: row.created_at,
+  }));
+}
+
+export async function registerOrUpdateInsured(input: {
+  cedulaRif: string;
+  fullName: string;
+  birthDate?: string;
+  defaultInsurer: string;
+  primaryRamo: RamoType;
+}): Promise<InsuredRecord | null> {
+  const supabase = getSupabaseClient();
+  const normalized = normalizeCedulaRif(input.cedulaRif) || input.cedulaRif.trim();
+  if (!supabase || !normalized) return null;
+
+  const { data, error } = await supabase
+    .from('asegurados')
+    .upsert(
+      {
+        cedula_rif: normalized,
+        nombre_completo: input.fullName.trim(),
+        fecha_nacimiento: input.birthDate ?? null,
+        aseguradora_habitual: input.defaultInsurer.trim() || 'Por asignar',
+        ramo_principal: input.primaryRamo,
+      },
+      { onConflict: 'cedula_rif' },
+    )
+    .select('*')
+    .single();
+
+  if (error || !data) return null;
+  const row = data as DbInsuredRow;
+  return {
+    id: row.id,
+    cedulaRif: row.cedula_rif,
+    fullName: row.nombre_completo,
+    birthDate: row.fecha_nacimiento ?? undefined,
+    defaultInsurer: row.aseguradora_habitual ?? 'Por asignar',
+    primaryRamo: (row.ramo_principal as RamoType) ?? 'Salud / HCM',
+    createdAt: row.created_at,
+  };
+}
+
+export async function uploadFileToSupabaseStorage(
+  file: File,
+  caseId: string,
+): Promise<string | undefined> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return undefined;
+
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const path = `${caseId}/${Date.now()}_${safeName}`;
+  const { error } = await supabase.storage.from('documentos').upload(path, file, {
+    upsert: true,
+    contentType: file.type || 'application/octet-stream',
+  });
+
+  if (error) return undefined;
+  return path;
+}
+
+export async function saveCaseToSupabase(caseRecord: CaseRecord): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return false;
+
+  const { error: caseErr } = await supabase.from('casos').upsert({
+    id: caseRecord.id,
+    asegurado_id: caseRecord.insuredId ?? null,
+    paciente_nombre: caseRecord.patientName,
+    cedula_rif: caseRecord.cedulaRif,
+    titular_nombre: caseRecord.titularName ?? null,
+    ramo: caseRecord.ramo,
+    aseguradora: caseRecord.insurer,
+    fecha_evento: caseRecord.eventDate,
+    centro_o_medico: caseRecord.centerOrDoctor,
+    diagnostico_motivo: caseRecord.diagnosisOrReason,
+    tasa_bcv: caseRecord.bcvRate,
+    estatus: caseRecord.status,
+  });
+
+  if (caseErr) return false;
+
+  if (caseRecord.documents.length > 0) {
+    const docRows = caseRecord.documents.map((doc) => ({
+      id: doc.id,
+      caso_id: caseRecord.id,
+      nombre_archivo: doc.filename,
+      storage_path: doc.storagePath ?? null,
+      tipo_documento: doc.category,
+      fecha_documento: doc.date,
+      proveedor_emisor: doc.providerOrCenter,
+      persona_detectada: doc.personName,
+      cedula_detectada: doc.cedulaRif,
+      diagnostico_o_detalle: doc.diagnosisOrDetail,
+      texto_ocr: doc.rawOcrText,
+      items_json: doc.items,
+      monto_bs: doc.totalBs,
+    }));
+
+    const { error: docsErr } = await supabase.from('documentos').upsert(docRows);
+    if (docsErr) return false;
+  }
+
+  return true;
+}
+
+export async function listCasesFromSupabase(): Promise<CaseRecord[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from('casos')
+    .select('*, documentos(*)')
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (error || !data) return [];
+
+  return (data as DbCaseRow[]).map((row) => ({
+    id: row.id,
+    insuredId: row.asegurado_id,
+    patientName: row.paciente_nombre,
+    cedulaRif: row.cedula_rif,
+    titularName: row.titular_nombre ?? undefined,
+    ramo: row.ramo,
+    insurer: row.aseguradora,
+    eventDate: row.fecha_evento ?? '',
+    centerOrDoctor: row.centro_o_medico ?? '',
+    diagnosisOrReason: row.diagnostico_motivo ?? '',
+    bcvRate: Number(row.tasa_bcv) || 64.5,
+    status: row.estatus,
+    createdAt: row.created_at,
+    documents: (row.documentos ?? []).map((d) => ({
+      id: d.id,
+      filename: d.nombre_archivo,
+      mimeType: 'image/jpeg',
+      storagePath: d.storage_path ?? undefined,
+      category: d.tipo_documento,
+      personName: d.persona_detectada ?? '',
+      cedulaRif: d.cedula_detectada ?? '',
+      date: d.fecha_documento ?? '',
+      providerOrCenter: d.proveedor_emisor ?? '',
+      diagnosisOrDetail: d.diagnostico_o_detalle ?? '',
+      rawOcrText: d.texto_ocr ?? '',
+      ocrEngineUsed: 'supabase-saved',
+      items: Array.isArray(d.items_json) ? d.items_json : [],
+      totalBs: Number(d.monto_bs) || 0,
+    })),
+  }));
+}
