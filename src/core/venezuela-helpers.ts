@@ -193,6 +193,45 @@ export function getMissingRequiredDocs(
   return { required: tpl.requiredDocs, present, missing };
 }
 
+export interface IdentityCandidate {
+  cedulaRif: string;
+  personName: string;
+  docCount: number;
+  filenames: string[];
+}
+
+/**
+ * Agrupa las cédulas/RIF detectadas en el lote con su nombre asociado y frecuencia.
+ */
+export function extractCandidateIdentities(
+  docs: ExtractedDocument[],
+): IdentityCandidate[] {
+  const byCedula = new Map<string, IdentityCandidate>();
+
+  for (const doc of docs) {
+    const norm = normalizeCedulaRif(doc.cedulaRif);
+    if (!norm) continue;
+
+    const existing = byCedula.get(norm);
+    if (existing) {
+      existing.docCount += 1;
+      existing.filenames.push(doc.filename);
+      if (!existing.personName && doc.personName.trim()) {
+        existing.personName = doc.personName.trim();
+      }
+    } else {
+      byCedula.set(norm, {
+        cedulaRif: norm,
+        personName: doc.personName.trim(),
+        docCount: 1,
+        filenames: [doc.filename],
+      });
+    }
+  }
+
+  return Array.from(byCedula.values()).sort((a, b) => b.docCount - a.docCount);
+}
+
 /**
  * Ejecuta cruce inteligente de coherencia entre documentos del caso (sin trabas SENIAT).
  */
@@ -200,24 +239,36 @@ export function evaluateCrossChecks(
   docs: ExtractedDocument[],
   ramo: RamoType,
   templates?: RamoTemplate[],
+  assignedIdentities?: { cedulaRif?: string; titularCedula?: string; titularName?: string },
 ): CrossCheckAlert[] {
   const alerts: CrossCheckAlert[] = [];
   if (docs.length === 0) return alerts;
 
-  // 1. Verificar coherencia de Cédulas detectadas
-  const distinctCedulas = Array.from(
-    new Set(docs.map((d) => normalizeCedulaRif(d.cedulaRif)).filter(Boolean)),
-  );
-  if (distinctCedulas.length > 1) {
-    alerts.push({
-      type: 'warning',
-      title: 'Cédulas distintas detectadas en el mismo lote',
-      detail: `Se leyeron ${distinctCedulas.join(' y ')}. Verifica si corresponde a Titular pagador vs. Paciente dependiente.`,
-    });
-  } else if (distinctCedulas.length === 1 && docs.length >= 2) {
+  // 1. Verificar coherencia de Cédulas detectadas (Tomador vs. Beneficiario)
+  const candidates = extractCandidateIdentities(docs);
+  const normBeneficiary = normalizeCedulaRif(assignedIdentities?.cedulaRif ?? '');
+  const normTitular = normalizeCedulaRif(assignedIdentities?.titularCedula ?? '');
+
+  if (candidates.length > 1) {
+    if (normBeneficiary && normTitular) {
+      alerts.push({
+        type: 'success',
+        title: `Tomador (${normTitular}) y Beneficiario (${normBeneficiary}) asignados`,
+        detail: assignedIdentities?.titularName
+          ? `Titular/Tomador: ${assignedIdentities.titularName} (${normTitular}) · Paciente/Beneficiario: ${normBeneficiary}.`
+          : `Se definieron correctamente las cédulas de Tomador y Beneficiario para este expediente.`,
+      });
+    } else {
+      alerts.push({
+        type: 'warning',
+        title: 'Cédulas distintas detectadas en el mismo lote',
+        detail: `Se leyeron ${candidates.map((c) => c.cedulaRif).join(', ')}. Selecciona abajo cuál corresponde al Tomador/Titular y cuál al Beneficiario/Paciente (o unifica si hubo un error de lectura).`,
+      });
+    }
+  } else if (candidates.length === 1 && docs.length >= 2) {
     alerts.push({
       type: 'success',
-      title: `Identidad consistente (${distinctCedulas[0]})`,
+      title: `Identidad consistente (${candidates[0].cedulaRif})`,
       detail: 'La identificación coincide sin discrepancias en los soportes cargados.',
     });
   }

@@ -5,6 +5,7 @@ import {
   consolidateBatchSummary,
   convertBsToUsd,
   evaluateCrossChecks,
+  extractCandidateIdentities,
   findMatchingCaseByCedula,
   mergeDocumentsIntoCase,
   normalizeCedulaRif,
@@ -176,5 +177,42 @@ describe('venezuela-helpers y parser-fallback (Core puro)', () => {
     const merged = mergeDocumentsIntoCase(existingCase, [newCedulaDoc]);
     expect(merged.documents).toHaveLength(2);
     expect(merged.patientName).toBe('Orieta Valentina Balbas');
+  });
+
+  it('agrupa cédulas candidatas y permite asignar Tomador vs Beneficiario', () => {
+    const docTitular = buildStructuredDocFromRawOcr({
+      id: 't1',
+      filename: 'poliza.jpg',
+      mimeType: 'image/jpeg',
+      rawText: 'Titular: Carlos Cedeño\nCI: V-13.833.845',
+      bcvRate: 64.5,
+      engineUsed: 'llama-4-scout',
+    });
+    const docBenef = buildStructuredDocFromRawOcr({
+      id: 'b1',
+      filename: 'informe.jpg',
+      mimeType: 'image/jpeg',
+      rawText: 'Paciente: Miranda Cedeño\nCI: V-36.689.637',
+      bcvRate: 64.5,
+      engineUsed: 'llama-4-scout',
+    });
+
+    const candidates = extractCandidateIdentities([docTitular, docBenef]);
+    expect(candidates).toHaveLength(2);
+    expect(candidates.map((c) => c.cedulaRif)).toContain('V-13833845');
+    expect(candidates.map((c) => c.cedulaRif)).toContain('V-36689637');
+
+    // Antes de asignar Tomador + Beneficiario muestra warning
+    const before = evaluateCrossChecks([docTitular, docBenef], 'Salud / HCM');
+    expect(before.some((a) => a.type === 'warning')).toBe(true);
+
+    // Al asignar Tomador y Beneficiario se resuelve a success
+    const after = evaluateCrossChecks([docTitular, docBenef], 'Salud / HCM', undefined, {
+      cedulaRif: 'V-36689637',
+      titularCedula: 'V-13833845',
+      titularName: 'Carlos Cedeño',
+    });
+    expect(after.some((a) => a.type === 'warning')).toBe(false);
+    expect(after.some((a) => a.type === 'success' && a.title.includes('Tomador'))).toBe(true);
   });
 });

@@ -88,6 +88,7 @@ export const CaseRecordSchema = z.object({
   patientName: z.string(),
   cedulaRif: z.string(),
   titularName: z.string().optional(),
+  titularCedula: z.string().optional(),
   ramo: RamoSchema,
   insurer: z.string().default('Por asignar'),
   eventDate: z.string(),

@@ -15,6 +15,7 @@ import {
   consolidateBatchSummary,
   convertBsToUsd,
   evaluateCrossChecks,
+  extractCandidateIdentities,
   findMatchingCaseByCedula,
   formatBs,
   formatUsd,
@@ -453,8 +454,16 @@ export function App() {
     ? getMissingRequiredDocs(activeCase.documents, activeCase.ramo, templates)
     : { required: [], present: new Set<DocumentCategory>(), missing: [] };
 
+  const identityCandidates = activeCase
+    ? extractCandidateIdentities(activeCase.documents)
+    : [];
+
   const activeAlerts = activeCase
-    ? evaluateCrossChecks(activeCase.documents, activeCase.ramo, templates)
+    ? evaluateCrossChecks(activeCase.documents, activeCase.ramo, templates, {
+        cedulaRif: activeCase.cedulaRif,
+        titularCedula: activeCase.titularCedula,
+        titularName: activeCase.titularName,
+      })
     : [];
 
   const selectedDoc =
@@ -777,25 +786,76 @@ export function App() {
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                        <input
-                          type="text"
-                          value={activeCase.patientName}
-                          onChange={(e) =>
-                            void updateActiveCase((c) => ({ ...c, patientName: e.target.value }))
-                          }
-                          className="text-base font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded px-2 py-1"
-                          placeholder="Nombre del paciente / asegurado"
-                        />
-                        <input
-                          type="text"
-                          value={activeCase.cedulaRif}
-                          onChange={(e) =>
-                            void updateActiveCase((c) => ({ ...c, cedulaRif: e.target.value }))
-                          }
-                          className="text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded px-2 py-1"
-                          placeholder="Cédula o RIF (ej. V-18452910)"
-                        />
+                        <div>
+                          <label className="block text-[11px] text-slate-500 mb-0.5">
+                            Beneficiario / Paciente
+                          </label>
+                          <input
+                            type="text"
+                            value={activeCase.patientName}
+                            onChange={(e) =>
+                              void updateActiveCase((c) => ({ ...c, patientName: e.target.value }))
+                            }
+                            className="w-full text-base font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                            placeholder="Nombre del paciente / asegurado"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-slate-500 mb-0.5">
+                            Cédula Beneficiario
+                          </label>
+                          <input
+                            type="text"
+                            value={activeCase.cedulaRif}
+                            onChange={(e) =>
+                              void updateActiveCase((c) => ({ ...c, cedulaRif: e.target.value }))
+                            }
+                            className="w-full text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded px-2 py-1.5"
+                            placeholder="Cédula o RIF (ej. V-18452910)"
+                          />
+                        </div>
                       </div>
+
+                      {(Boolean(activeCase.titularCedula) ||
+                        Boolean(activeCase.titularName) ||
+                        identityCandidates.length > 1) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                          <div>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">
+                              Tomador / Titular (Póliza)
+                            </label>
+                            <input
+                              type="text"
+                              value={activeCase.titularName ?? ''}
+                              onChange={(e) =>
+                                void updateActiveCase((c) => ({
+                                  ...c,
+                                  titularName: e.target.value,
+                                }))
+                              }
+                              className="w-full text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                              placeholder="Nombre del Tomador / Titular"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">
+                              Cédula / RIF Tomador
+                            </label>
+                            <input
+                              type="text"
+                              value={activeCase.titularCedula ?? ''}
+                              onChange={(e) =>
+                                void updateActiveCase((c) => ({
+                                  ...c,
+                                  titularCedula: e.target.value,
+                                }))
+                              }
+                              className="w-full text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                              placeholder="Cédula del Tomador (ej. V-13833845)"
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -993,6 +1053,111 @@ export function App() {
                             <div className="mt-0.5 opacity-90">{a.detail}</div>
                           </div>
                         ))}
+
+                        {identityCandidates.length > 1 && (
+                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                            <div className="font-bold text-slate-800">
+                              Escoger Tomador vs. Beneficiario (o unificar lectura OCR):
+                            </div>
+                            <div className="space-y-1.5">
+                              {identityCandidates.map((cand) => {
+                                const isBenef =
+                                  normalizeCedulaRif(activeCase.cedulaRif) === cand.cedulaRif;
+                                const isTitular =
+                                  normalizeCedulaRif(activeCase.titularCedula ?? '') ===
+                                  cand.cedulaRif;
+
+                                return (
+                                  <div
+                                    key={cand.cedulaRif}
+                                    className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-md px-2.5 py-2"
+                                  >
+                                    <div className="min-w-0">
+                                      <span className="font-mono font-bold text-slate-900">
+                                        {cand.cedulaRif}
+                                      </span>
+                                      {cand.personName && (
+                                        <span className="text-slate-700 ml-1.5">
+                                          · {cand.personName}
+                                        </span>
+                                      )}
+                                      <span className="text-slate-400 ml-1.5">
+                                        ({cand.docCount} doc{cand.docCount > 1 ? 's' : ''})
+                                      </span>
+                                    </div>
+
+                                    <div className="flex flex-wrap gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          void updateActiveCase((c) => ({
+                                            ...c,
+                                            cedulaRif: cand.cedulaRif,
+                                            patientName:
+                                              cand.personName || c.patientName,
+                                          }));
+                                          notify(
+                                            `Beneficiario asignado: ${cand.personName || cand.cedulaRif} (${cand.cedulaRif}).`,
+                                          );
+                                        }}
+                                        className={`px-2 py-1 rounded font-semibold cursor-pointer ${
+                                          isBenef
+                                            ? 'bg-blue-600 text-white'
+                                            : 'bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100'
+                                        }`}
+                                      >
+                                        {isBenef ? '✓ Beneficiario' : 'Es Beneficiario'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          void updateActiveCase((c) => ({
+                                            ...c,
+                                            titularCedula: cand.cedulaRif,
+                                            titularName:
+                                              cand.personName || c.titularName || '',
+                                          }));
+                                          notify(
+                                            `Tomador / Titular asignado: ${cand.personName || cand.cedulaRif} (${cand.cedulaRif}).`,
+                                          );
+                                        }}
+                                        className={`px-2 py-1 rounded font-semibold cursor-pointer ${
+                                          isTitular
+                                            ? 'bg-emerald-600 text-white'
+                                            : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                                        }`}
+                                      >
+                                        {isTitular ? '✓ Tomador' : 'Es Tomador'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          void updateActiveCase((c) => ({
+                                            ...c,
+                                            cedulaRif: cand.cedulaRif,
+                                            patientName:
+                                              cand.personName || c.patientName,
+                                            documents: c.documents.map((d) => ({
+                                              ...d,
+                                              cedulaRif: d.cedulaRif ? cand.cedulaRif : '',
+                                            })),
+                                          }));
+                                          notify(
+                                            `Todas las cédulas del lote se unificaron a ${cand.cedulaRif}.`,
+                                          );
+                                        }}
+                                        className="px-2 py-1 rounded bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 cursor-pointer"
+                                        title="Útil si alguna foto borrosa leyó un dígito mal"
+                                      >
+                                        Unificar todas
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </div>
                       <div className="md:col-span-5 space-y-2">
                         <h3 className="text-xs font-bold uppercase text-slate-500">

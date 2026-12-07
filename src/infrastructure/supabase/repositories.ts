@@ -45,6 +45,7 @@ interface DbCaseRow {
   paciente_nombre: string;
   cedula_rif: string;
   titular_nombre: string | null;
+  titular_cedula: string | null;
   ramo: RamoType;
   aseguradora: string;
   fecha_evento: string | null;
@@ -168,6 +169,7 @@ export async function saveCaseToSupabase(caseRecord: CaseRecord): Promise<boolea
     paciente_nombre: caseRecord.patientName,
     cedula_rif: caseRecord.cedulaRif,
     titular_nombre: caseRecord.titularName ?? null,
+    titular_cedula: caseRecord.titularCedula ?? null,
     ramo: caseRecord.ramo,
     aseguradora: caseRecord.insurer,
     fecha_evento: caseRecord.eventDate,
@@ -221,6 +223,7 @@ export async function listCasesFromSupabase(): Promise<CaseRecord[]> {
     patientName: row.paciente_nombre,
     cedulaRif: row.cedula_rif,
     titularName: row.titular_nombre ?? undefined,
+    titularCedula: row.titular_cedula ?? undefined,
     ramo: row.ramo,
     insurer: row.aseguradora,
     eventDate: row.fecha_evento ?? '',

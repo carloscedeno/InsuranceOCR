@@ -23,6 +23,7 @@ create table if not exists public.casos (
   paciente_nombre text not null,
   cedula_rif text not null,
   titular_nombre text,
+  titular_cedula text,
   ramo text not null default 'Salud / HCM',
   aseguradora text not null default 'Por asignar',
   fecha_evento text,
