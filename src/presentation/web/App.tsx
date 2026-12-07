@@ -15,9 +15,11 @@ import {
   consolidateBatchSummary,
   convertBsToUsd,
   evaluateCrossChecks,
+  findMatchingCaseByCedula,
   formatBs,
   formatUsd,
   getMissingRequiredDocs,
+  mergeDocumentsIntoCase,
   normalizeCedulaRif,
 } from '../../core/venezuela-helpers';
 import {
@@ -255,27 +257,38 @@ export function App() {
       );
 
       if (appendToCurrent && activeCase) {
-        const mergedDocs = [...activeCase.documents, ...extractedDocs];
-        const summary = consolidateBatchSummary(mergedDocs);
-        const { missing } = getMissingRequiredDocs(mergedDocs, activeCase.ramo, templates);
-        const updatedCase: CaseRecord = {
-          ...activeCase,
-          patientName:
-            activeCase.patientName === 'Paciente por identificar'
-              ? summary.patientName
-              : activeCase.patientName,
-          cedulaRif: activeCase.cedulaRif || summary.cedulaRif,
-          status: missing.length === 0 ? 'Listo para Aseguradora' : activeCase.status,
-          documents: mergedDocs,
-        };
-
+        const updatedCase = mergeDocumentsIntoCase(activeCase, extractedDocs, templates);
         setCases((prev) => prev.map((c) => (c.id === updatedCase.id ? updatedCase : c)));
-        setSelectedDocIdx(mergedDocs.length - 1);
+        setSelectedDocIdx(updatedCase.documents.length - 1);
         if (supabaseStatus.schemaReady) await saveCaseToSupabase(updatedCase);
         notify(`Se agregaron ${extractedDocs.length} documento(s) al caso.`);
       } else {
         const summary = consolidateBatchSummary(extractedDocs);
         const known = insuredList.find((ins) => ins.cedulaRif === summary.cedulaRif);
+        const existingCase = findMatchingCaseByCedula(cases, summary.cedulaRif);
+
+        if (existingCase) {
+          const mergedCase = mergeDocumentsIntoCase(
+            {
+              ...existingCase,
+              insuredId: existingCase.insuredId ?? known?.id ?? null,
+            },
+            extractedDocs,
+            templates,
+          );
+          setCases((prev) => prev.map((c) => (c.id === mergedCase.id ? mergedCase : c)));
+          setActiveCaseId(mergedCase.id);
+          setSelectedDocIdx(mergedCase.documents.length - 1);
+          setStageMode('case');
+          if (supabaseStatus.schemaReady) {
+            await saveCaseToSupabase(mergedCase);
+          }
+          notify(
+            `Cédula ${mergedCase.cedulaRif} ya registrada (${mergedCase.patientName}): se agregaron ${extractedDocs.length} documento(s) a su expediente.`,
+          );
+          return;
+        }
+
         const { missing } = getMissingRequiredDocs(extractedDocs, summary.ramo, templates);
 
         const newCase: CaseRecord = {

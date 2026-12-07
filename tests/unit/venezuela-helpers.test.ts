@@ -5,6 +5,8 @@ import {
   consolidateBatchSummary,
   convertBsToUsd,
   evaluateCrossChecks,
+  findMatchingCaseByCedula,
+  mergeDocumentsIntoCase,
   normalizeCedulaRif,
 } from '../../src/core/venezuela-helpers';
 import {
@@ -132,5 +134,47 @@ describe('venezuela-helpers y parser-fallback (Core puro)', () => {
     expect(extractCedulaFromText('Paciente Juan Perez C.I.: 14.890.112')).toBe('V-14890112');
     expect(extractAmountsFromText('Monto Total: Bs. 12.450,75', 60).totalBs).toBe(12450.75);
     expect(extractAmountsFromText('Total: $50.00', 64.5).totalBs).toBe(3225);
+  });
+
+  it('detecta cédula existente y agrega los nuevos documentos al cliente ya guardado', () => {
+    const existingCase = {
+      id: 'case-orieta',
+      insuredId: 'ins-1',
+      patientName: 'Orieta Valentina Balbas',
+      cedulaRif: 'V-3854530',
+      ramo: 'Salud / HCM' as const,
+      insurer: 'Seguros Mercantil',
+      eventDate: '01/12/2026',
+      centerOrDoctor: 'Medis-Lab C.A.',
+      diagnosisOrReason: 'Inmunoglobulina E: 23.0 UI/ml',
+      bcvRate: 64.5,
+      status: 'Faltan Recaudos' as const,
+      documents: [
+        buildStructuredDocFromRawOcr({
+          id: 'doc-lab',
+          filename: 'medislab.pdf',
+          mimeType: 'text/plain',
+          rawText: 'Laboratorio Medis-Lab\nPaciente: Orieta Balbas CI: 3854530',
+          bcvRate: 64.5,
+          engineUsed: 'llama-3.1-8b',
+        }),
+      ],
+    };
+
+    const match = findMatchingCaseByCedula([existingCase], '3.854.530');
+    expect(match?.id).toBe('case-orieta');
+
+    const newCedulaDoc = buildStructuredDocFromRawOcr({
+      id: 'doc-ci',
+      filename: 'cedula.pdf',
+      mimeType: 'image/jpeg',
+      rawText: 'REPÚBLICA BOLIVARIANA DE VENEZUELA\nCÉDULA DE IDENTIDAD V-3.854.530',
+      bcvRate: 64.5,
+      engineUsed: 'llama-4-scout',
+    });
+
+    const merged = mergeDocumentsIntoCase(existingCase, [newCedulaDoc]);
+    expect(merged.documents).toHaveLength(2);
+    expect(merged.patientName).toBe('Orieta Valentina Balbas');
   });
 });

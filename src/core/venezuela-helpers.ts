@@ -302,3 +302,60 @@ export function buildWhatsappClientMessage(
       : '';
   return `Hola ${firstName}, recibimos y validamos completos tus recaudos de ${caseRecord.ramo}${amountPart}. Tu expediente ya está listo para tramitarse ante ${caseRecord.insurer}.`;
 }
+
+/**
+ * Busca un expediente existente (priorizando casos abiertos) que coincida con la cédula/RIF normalizada.
+ */
+export function findMatchingCaseByCedula(
+  cases: CaseRecord[],
+  cedulaRif: string,
+): CaseRecord | undefined {
+  const norm = normalizeCedulaRif(cedulaRif);
+  if (!norm) return undefined;
+
+  const openMatch = cases.find(
+    (c) => normalizeCedulaRif(c.cedulaRif) === norm && c.status !== 'Cerrado',
+  );
+  if (openMatch) return openMatch;
+
+  return cases.find((c) => normalizeCedulaRif(c.cedulaRif) === norm);
+}
+
+/**
+ * Agrega nuevos documentos a un caso existente y actualiza los campos faltantes y el checklist.
+ */
+export function mergeDocumentsIntoCase(
+  existingCase: CaseRecord,
+  newDocs: ExtractedDocument[],
+  templates?: RamoTemplate[],
+): CaseRecord {
+  const mergedDocs = [...existingCase.documents, ...newDocs];
+  const summary = consolidateBatchSummary(mergedDocs);
+  const { missing } = getMissingRequiredDocs(mergedDocs, existingCase.ramo, templates);
+
+  const isGenericName =
+    !existingCase.patientName ||
+    existingCase.patientName === 'Paciente por identificar';
+  const isGenericDiagnosis =
+    !existingCase.diagnosisOrReason ||
+    existingCase.diagnosisOrReason === 'Revisión documental';
+  const isGenericCenter =
+    !existingCase.centerOrDoctor ||
+    existingCase.centerOrDoctor === 'Por especificar';
+
+  return {
+    ...existingCase,
+    patientName: isGenericName ? summary.patientName : existingCase.patientName,
+    cedulaRif: existingCase.cedulaRif || summary.cedulaRif,
+    eventDate: existingCase.eventDate || summary.eventDate,
+    centerOrDoctor: isGenericCenter ? summary.centerOrDoctor : existingCase.centerOrDoctor,
+    diagnosisOrReason: isGenericDiagnosis
+      ? summary.diagnosisOrReason
+      : existingCase.diagnosisOrReason,
+    status:
+      missing.length === 0 && existingCase.status === 'Faltan Recaudos'
+        ? 'Listo para Aseguradora'
+        : existingCase.status,
+    documents: mergedDocs,
+  };
+}
