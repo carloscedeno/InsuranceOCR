@@ -27,6 +27,11 @@ const AiStructuredResponseSchema = z.object({
     .default([]),
 });
 
+const WORKERS_AI_TEXT_FAST_MODELS = [
+  '@cf/meta/llama-3.1-8b-instruct-fast',
+  '@cf/meta/llama-4-scout-17b-16e-instruct',
+] as const;
+
 const WORKERS_AI_VISION_MODELS = [
   '@cf/meta/llama-4-scout-17b-16e-instruct',
   '@cf/mistralai/mistral-small-3.1-24b-instruct',
@@ -190,14 +195,18 @@ Reglas:
     },
   ];
 
-  if (cleanBase64 && req.mimeType.startsWith('image/')) {
+  const hasImage = Boolean(cleanBase64 && req.mimeType.startsWith('image/'));
+  if (hasImage) {
     userContent.push({
       type: 'image_url',
       image_url: { url: `data:${req.mimeType};base64,${cleanBase64}` },
     });
   }
 
-  for (const modelName of WORKERS_AI_VISION_MODELS) {
+  // Si solo tenemos texto (ej. PDF digital), usar Llama 3.1 8B Fast (~0.6s) antes que Visión
+  const candidateModels = hasImage ? WORKERS_AI_VISION_MODELS : WORKERS_AI_TEXT_FAST_MODELS;
+
+  for (const modelName of candidateModels) {
     try {
       const aiResult = await ai.run(
         modelName as keyof AiModels,
@@ -206,7 +215,7 @@ Reglas:
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userContent },
           ],
-          max_tokens: 1200,
+          max_tokens: 600,
           temperature: 0.1,
         } as never,
       );

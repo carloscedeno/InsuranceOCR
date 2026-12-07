@@ -4,8 +4,9 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 /**
- * Optimiza imágenes de cámara/WhatsApp y convierte PDFs a imagen JPEG nítida + texto Unicode limpio
- * para lectura rápida y precisa en OCR (incluyendo PDFs escaneados como cédulas).
+ * Optimiza imágenes de cámara/WhatsApp (máx 1150px) y extrae texto + vista previa de PDFs.
+ * Si un PDF es digital (texto >= 80 caracteres), evita enviar la imagen al servidor para
+ * responder en <1s con el modelo rápido de texto, conservando la vista previa en el navegador.
  */
 export async function prepareFileForOcr(file: File): Promise<{
   mimeType: string;
@@ -14,7 +15,7 @@ export async function prepareFileForOcr(file: File): Promise<{
   preExtractedText?: string;
 }> {
   if (file.type.startsWith('image/')) {
-    const dataUrl = await compressImageToJpegDataUrl(file, 1600, 0.84);
+    const dataUrl = await compressImageToJpegDataUrl(file, 1150, 0.8);
     return {
       mimeType: 'image/jpeg',
       base64Data: dataUrl,
@@ -63,11 +64,11 @@ async function extractPdfImageAndText(file: File): Promise<{
   }
   const cleanText = textParts.join('\n').trim();
 
-  // 2. Renderizar página 1 a imagen JPEG nítida (indispensable para PDFs escaneados como cédulas)
+  // 2. Renderizar página 1 para vista previa en el Visor (y para Visión IA si es PDF escaneado)
   const firstPage = await pdf.getPage(1);
   const baseViewport = firstPage.getViewport({ scale: 1 });
-  const targetScale = Math.min(2.2, 1600 / Math.max(baseViewport.width, baseViewport.height));
-  const viewport = firstPage.getViewport({ scale: Math.max(1.2, targetScale) });
+  const targetScale = Math.min(1.8, 1150 / Math.max(baseViewport.width, baseViewport.height));
+  const viewport = firstPage.getViewport({ scale: Math.max(1.0, targetScale) });
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(viewport.width);
@@ -79,14 +80,15 @@ async function extractPdfImageAndText(file: File): Promise<{
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await firstPage.render({ canvasContext: ctx, viewport, canvas }).promise;
-    previewDataUrl = canvas.toDataURL('image/jpeg', 0.86);
+    previewDataUrl = canvas.toDataURL('image/jpeg', 0.8);
   }
 
+  const isDigitalPdf = cleanText.length >= 80;
   return {
-    mimeType: previewDataUrl ? 'image/jpeg' : 'application/pdf',
-    base64Data: previewDataUrl,
+    mimeType: isDigitalPdf ? 'text/plain' : previewDataUrl ? 'image/jpeg' : 'application/pdf',
+    base64Data: isDigitalPdf ? undefined : previewDataUrl,
     previewDataUrl,
-    preExtractedText: cleanText.length > 20 ? cleanText : undefined,
+    preExtractedText: isDigitalPdf ? cleanText : undefined,
   };
 }
 

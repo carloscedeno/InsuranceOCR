@@ -219,42 +219,40 @@ export function App() {
     setIsProcessing(true);
     const targetCaseId =
       appendToCurrent && activeCase ? activeCase.id : crypto.randomUUID();
-    const extractedDocs: ExtractedDocument[] = [];
-
     try {
-      for (let i = 0; i < files.length; i += 1) {
-        const file = files[i];
-        setProgressLabel(`Procesando (${i + 1}/${files.length}): ${file.name}...`);
+      setProgressLabel(`Leyendo ${files.length} archivo(s) en paralelo...`);
+      const extractedDocs: ExtractedDocument[] = await Promise.all(
+        files.map(async (file) => {
+          const prepared = await prepareFileForOcr(file);
+          const storagePath = supabaseStatus.schemaReady
+            ? await uploadFileToSupabaseStorage(file, targetCaseId)
+            : undefined;
 
-        const prepared = await prepareFileForOcr(file);
-        const storagePath = supabaseStatus.schemaReady
-          ? await uploadFileToSupabaseStorage(file, targetCaseId)
-          : undefined;
+          const apiRes = await fetch('/api/ocr/extract', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              filename: file.name,
+              mimeType: prepared.mimeType,
+              base64Data: prepared.base64Data,
+              preExtractedText: prepared.preExtractedText,
+              bcvRate,
+              engineMode,
+            }),
+          });
 
-        const apiRes = await fetch('/api/ocr/extract', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            filename: file.name,
-            mimeType: prepared.mimeType,
-            base64Data: prepared.base64Data,
-            preExtractedText: prepared.preExtractedText,
-            bcvRate,
-            engineMode,
-          }),
-        });
+          if (!apiRes.ok) {
+            throw new Error(`Error al leer ${file.name}`);
+          }
 
-        if (!apiRes.ok) {
-          throw new Error(`Error al leer ${file.name}`);
-        }
-
-        const payload = (await apiRes.json()) as { document: ExtractedDocument };
-        extractedDocs.push({
-          ...payload.document,
-          previewDataUrl: prepared.previewDataUrl,
-          storagePath,
-        });
-      }
+          const payload = (await apiRes.json()) as { document: ExtractedDocument };
+          return {
+            ...payload.document,
+            previewDataUrl: prepared.previewDataUrl,
+            storagePath,
+          };
+        }),
+      );
 
       if (appendToCurrent && activeCase) {
         const mergedDocs = [...activeCase.documents, ...extractedDocs];
