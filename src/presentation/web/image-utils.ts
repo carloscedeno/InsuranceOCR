@@ -1,6 +1,11 @@
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
 /**
- * Optimiza imágenes de cámara/WhatsApp en el navegador (máx 1600px, JPEG 0.82)
- * para lectura rápida en OCR y para que el PDF final quede por debajo de 2 MB.
+ * Optimiza imágenes de cámara/WhatsApp y convierte PDFs a imagen JPEG nítida + texto Unicode limpio
+ * para lectura rápida y precisa en OCR (incluyendo PDFs escaneados como cédulas).
  */
 export async function prepareFileForOcr(file: File): Promise<{
   mimeType: string;
@@ -9,7 +14,7 @@ export async function prepareFileForOcr(file: File): Promise<{
   preExtractedText?: string;
 }> {
   if (file.type.startsWith('image/')) {
-    const dataUrl = await compressImageToJpegDataUrl(file, 1600, 0.82);
+    const dataUrl = await compressImageToJpegDataUrl(file, 1600, 0.84);
     return {
       mimeType: 'image/jpeg',
       base64Data: dataUrl,
@@ -25,39 +30,64 @@ export async function prepareFileForOcr(file: File): Promise<{
     };
   }
 
-  // PDF u otros formatos: extraemos cadenas legibles rápidas si es PDF digital + base64 si cabe
-  const buffer = await file.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  const extractedPdfText = extractReadableStringsFromPdfBytes(bytes);
-  const base64Data = bytes.byteLength <= 4_500_000 ? uint8ToBase64(bytes) : undefined;
+  if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+    return extractPdfImageAndText(file);
+  }
 
   return {
-    mimeType: file.type || 'application/pdf',
-    base64Data,
-    preExtractedText: extractedPdfText.length > 40 ? extractedPdfText : undefined,
+    mimeType: file.type || 'application/octet-stream',
   };
 }
 
-function uint8ToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+async function extractPdfImageAndText(file: File): Promise<{
+  mimeType: string;
+  base64Data?: string;
+  previewDataUrl?: string;
+  preExtractedText?: string;
+}> {
+  const buffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
+
+  // 1. Extraer texto Unicode real de hasta las primeras 5 páginas (si es PDF digital)
+  const textParts: string[] = [];
+  const maxTextPages = Math.min(pdf.numPages, 5);
+  for (let p = 1; p <= maxTextPages; p += 1) {
+    const page = await pdf.getPage(p);
+    const content = await page.getTextContent();
+    const pageStrings = content.items
+      .map((item) => ('str' in item ? item.str : ''))
+      .filter(Boolean);
+    if (pageStrings.length > 0) {
+      textParts.push(pageStrings.join(' '));
+    }
   }
-  return btoa(binary);
-}
+  const cleanText = textParts.join('\n').trim();
 
-function extractReadableStringsFromPdfBytes(bytes: Uint8Array): string {
-  const decoder = new TextDecoder('latin1');
-  const raw = decoder.decode(bytes.subarray(0, Math.min(bytes.length, 350_000)));
-  const matches = raw.match(/\(([^()]{3,160})\)/g);
-  if (!matches) return '';
+  // 2. Renderizar página 1 a imagen JPEG nítida (indispensable para PDFs escaneados como cédulas)
+  const firstPage = await pdf.getPage(1);
+  const baseViewport = firstPage.getViewport({ scale: 1 });
+  const targetScale = Math.min(2.2, 1600 / Math.max(baseViewport.width, baseViewport.height));
+  const viewport = firstPage.getViewport({ scale: Math.max(1.2, targetScale) });
 
-  const cleaned = matches
-    .map((m) => m.slice(1, -1).replace(/\\[nrt]/g, ' ').trim())
-    .filter((s) => /[a-zA-ZÁÉÍÓÚáéíóúñÑ0-9]{3,}/.test(s));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(viewport.width);
+  canvas.height = Math.round(viewport.height);
+  const ctx = canvas.getContext('2d');
 
-  return cleaned.slice(0, 120).join('\n');
+  let previewDataUrl: string | undefined;
+  if (ctx) {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await firstPage.render({ canvasContext: ctx, viewport, canvas }).promise;
+    previewDataUrl = canvas.toDataURL('image/jpeg', 0.86);
+  }
+
+  return {
+    mimeType: previewDataUrl ? 'image/jpeg' : 'application/pdf',
+    base64Data: previewDataUrl,
+    previewDataUrl,
+    preExtractedText: cleanText.length > 20 ? cleanText : undefined,
+  };
 }
 
 function compressImageToJpegDataUrl(

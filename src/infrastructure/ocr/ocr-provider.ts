@@ -27,6 +27,11 @@ const AiStructuredResponseSchema = z.object({
     .default([]),
 });
 
+const WORKERS_AI_VISION_MODELS = [
+  '@cf/meta/llama-4-scout-17b-16e-instruct',
+  '@cf/mistralai/mistral-small-3.1-24b-instruct',
+] as const;
+
 function base64ToUint8Array(base64: string): Uint8Array {
   const clean = base64.includes(',') ? base64.split(',')[1] ?? '' : base64;
   const binary = atob(clean);
@@ -44,6 +49,29 @@ function extractFirstJsonObject(raw: string): string | null {
   return raw.slice(start, end + 1);
 }
 
+function extractTextFromWorkersAiResult(aiResult: unknown): string {
+  if (!aiResult || typeof aiResult !== 'object') return '';
+  const obj = aiResult as {
+    choices?: Array<{ message?: { content?: unknown } }>;
+    response?: unknown;
+  };
+
+  const choiceContent = obj.choices?.[0]?.message?.content;
+  if (typeof choiceContent === 'string' && choiceContent.trim()) {
+    return choiceContent;
+  }
+
+  if (typeof obj.response === 'string' && obj.response.trim()) {
+    return obj.response;
+  }
+
+  if (obj.response && typeof obj.response === 'object') {
+    return JSON.stringify(obj.response);
+  }
+
+  return '';
+}
+
 /**
  * Intenta leer el documento mediante el Space gratuito oficial de Unlimited-OCR (Gradio HTTP API).
  */
@@ -54,7 +82,7 @@ async function tryUnlimitedOcrSpace(
   filename: string,
 ): Promise<string | null> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 14_000);
+  const timer = setTimeout(() => controller.abort(), 7_000);
 
   try {
     const cleanUrl = spaceBaseUrl.replace(/\/+$/, '');
@@ -108,7 +136,7 @@ async function tryUnlimitedOcrSpace(
           return parsed[0].trim();
         }
       } catch {
-        // Ignorar líneas SSE intermedias que no contengan el arreglo final
+        // Ignorar líneas SSE intermedias
       }
     }
     return null;
@@ -120,7 +148,7 @@ async function tryUnlimitedOcrSpace(
 }
 
 /**
- * Extrae OCR + JSON estructurado con Cloudflare Workers AI Vision (cuota gratuita integrada en el Worker).
+ * Extrae OCR + JSON estructurado con Cloudflare Workers AI Vision (Llama 4 Scout / Mistral Small 3.1).
  */
 async function tryWorkersAiVision(
   ai: Ai | undefined,
@@ -130,99 +158,101 @@ async function tryWorkersAiVision(
   if (!ai) return null;
   if (!req.base64Data && !supplementaryOcrText) return null;
 
-  const systemPrompt = `Eres un analista experto en documentos de seguros en Venezuela (Salud/HCM, Automóvil, Pólizas).
-Extrae la información del documento y responde ÚNICAMENTE con un objeto JSON válido con esta estructura exacta:
+  const systemPrompt = `Eres un analista experto en documentos de seguros y médicos en Venezuela (Cédulas de Identidad, Informes Médicos, Exámenes de Laboratorio, Récipes, Facturas, Presupuestos).
+Lee cuidadosamente la imagen y/o el texto adjunto y responde ÚNICAMENTE con un objeto JSON válido (sin markdown extra si es posible) con esta estructura:
 {
   "category": "Cédula de Identidad" | "Informe Médico" | "Récipe / Orden Médica" | "Análisis / Examen" | "Factura / Recibo" | "Carnet / Licencia" | "Presupuesto / Cotización" | "Soporte General",
-  "personName": "Nombre del paciente o titular",
-  "cedulaRif": "Ej. V-18452910 o J-40129384-1 (vacío si no aparece)",
+  "personName": "Nombre completo del paciente o titular",
+  "cedulaRif": "Número de cédula o RIF (ej. V-3854530 o V-36689637; vacío si no aparece)",
   "birthDate": "DD/MM/YYYY si aparece",
-  "date": "DD/MM/YYYY del documento/consulta/examen",
-  "providerOrCenter": "Nombre de clínica, médico, laboratorio, farmacia o taller",
-  "diagnosisOrDetail": "Diagnóstico médico, exámenes realizados o resumen claro del documento",
-  "rawOcrText": "Transcripción limpia del texto y tablas visibles en el documento",
+  "date": "DD/MM/YYYY de consulta, ingreso, examen o emisión",
+  "providerOrCenter": "Nombre del laboratorio, clínica, médico, farmacia o SAIME",
+  "diagnosisOrDetail": "Diagnóstico médico, resultado del examen (ej. Inmunoglobulina E: 23.0 UI/ml) o resumen clave",
+  "rawOcrText": "Transcripción limpia del texto visible en el documento",
   "items": [
-    { "concept": "Nombre del medicamento, consulta o servicio cobrado", "amount": 1250.50, "currency": "VES" | "USD" }
+    { "concept": "Concepto o medicamento cobrado", "amount": 1250.50, "currency": "VES" | "USD" }
   ]
 }
-Nota: Solo incluye elementos en "items" si el documento es Factura / Recibo o Presupuesto / Cotización con precios explícitos.`;
+Reglas:
+- Si es Cédula de Identidad venezolana, combina NOMBRES + APELLIDOS en "personName" y pon el número con V- o E- en "cedulaRif".
+- Solo llena "items" si es una Factura, Recibo o Presupuesto con montos monetarios explícitos.`;
 
-  try {
-    const cleanBase64 = req.base64Data?.includes(',')
-      ? req.base64Data.split(',')[1] ?? ''
-      : req.base64Data ?? '';
+  const cleanBase64 = req.base64Data?.includes(',')
+    ? req.base64Data.split(',')[1] ?? ''
+    : req.base64Data ?? '';
 
-    const userContent: Array<{ type: string; text?: string; image_url?: { url: string } }> = [
-      {
-        type: 'text',
-        text: supplementaryOcrText
-          ? `Archivo: ${req.filename}\nTexto previo extraído por Unlimited-OCR:\n${supplementaryOcrText}\nDevuelve el JSON estructurado.`
-          : `Archivo: ${req.filename}. Lee la imagen completa y devuelve el JSON estructurado.`,
-      },
-    ];
+  const userContent: Array<{ type: string; text?: string; image_url?: { url: string } }> = [
+    {
+      type: 'text',
+      text: supplementaryOcrText
+        ? `Archivo: ${req.filename}\nTexto extraído del documento:\n${supplementaryOcrText}\nAnaliza también la imagen si está adjunta y devuelve el JSON.`
+        : `Archivo: ${req.filename}. Lee la imagen completa y devuelve el JSON estructurado.`,
+    },
+  ];
 
-    if (cleanBase64 && req.mimeType.startsWith('image/')) {
-      userContent.push({
-        type: 'image_url',
-        image_url: { url: `data:${req.mimeType};base64,${cleanBase64}` },
-      });
-    }
-
-    const aiResult = (await ai.run(
-      '@cf/meta/llama-3.2-11b-vision-instruct' as keyof AiModels,
-      {
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userContent },
-        ],
-        max_tokens: 1200,
-        temperature: 0.1,
-      } as never,
-    )) as { response?: unknown };
-
-    const rawResponse =
-      typeof aiResult?.response === 'string'
-        ? aiResult.response
-        : JSON.stringify(aiResult?.response ?? '');
-
-    const jsonSlice = extractFirstJsonObject(rawResponse);
-    if (!jsonSlice) return null;
-
-    const validated = AiStructuredResponseSchema.safeParse(JSON.parse(jsonSlice));
-    if (!validated.success) return null;
-
-    const v = validated.data;
-    const mappedItems = v.items.map((it, idx) => ({
-      id: `${crypto.randomUUID().slice(0, 8)}-${idx}`,
-      concept: it.concept,
-      amountBs:
-        it.currency === 'USD'
-          ? convertUsdToBs(it.amount, req.bcvRate)
-          : Math.round(it.amount * 100) / 100,
-      included: true,
-    }));
-
-    const totalBs = mappedItems.reduce((acc, cur) => acc + cur.amountBs, 0);
-
-    return {
-      id: crypto.randomUUID(),
-      filename: req.filename,
-      mimeType: req.mimeType,
-      category: v.category,
-      personName: v.personName.trim(),
-      cedulaRif: normalizeCedulaRif(v.cedulaRif),
-      birthDate: v.birthDate,
-      date: v.date.trim(),
-      providerOrCenter: v.providerOrCenter.trim(),
-      diagnosisOrDetail: v.diagnosisOrDetail.trim(),
-      rawOcrText: supplementaryOcrText || v.rawOcrText.trim(),
-      ocrEngineUsed: supplementaryOcrText ? 'unlimited-ocr + workers-ai' : 'workers-ai-vision',
-      items: mappedItems,
-      totalBs: Math.round(totalBs * 100) / 100,
-    };
-  } catch {
-    return null;
+  if (cleanBase64 && req.mimeType.startsWith('image/')) {
+    userContent.push({
+      type: 'image_url',
+      image_url: { url: `data:${req.mimeType};base64,${cleanBase64}` },
+    });
   }
+
+  for (const modelName of WORKERS_AI_VISION_MODELS) {
+    try {
+      const aiResult = await ai.run(
+        modelName as keyof AiModels,
+        {
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userContent },
+          ],
+          max_tokens: 1200,
+          temperature: 0.1,
+        } as never,
+      );
+
+      const rawResponse = extractTextFromWorkersAiResult(aiResult);
+      const jsonSlice = extractFirstJsonObject(rawResponse);
+      if (!jsonSlice) continue;
+
+      const validated = AiStructuredResponseSchema.safeParse(JSON.parse(jsonSlice));
+      if (!validated.success) continue;
+
+      const v = validated.data;
+      const mappedItems = v.items.map((it, idx) => ({
+        id: `${crypto.randomUUID().slice(0, 8)}-${idx}`,
+        concept: it.concept,
+        amountBs:
+          it.currency === 'USD'
+            ? convertUsdToBs(it.amount, req.bcvRate)
+            : Math.round(it.amount * 100) / 100,
+        included: true,
+      }));
+
+      const totalBs = mappedItems.reduce((acc, cur) => acc + cur.amountBs, 0);
+
+      return {
+        id: crypto.randomUUID(),
+        filename: req.filename,
+        mimeType: req.mimeType,
+        category: v.category,
+        personName: v.personName.trim(),
+        cedulaRif: normalizeCedulaRif(v.cedulaRif),
+        birthDate: v.birthDate,
+        date: v.date.trim(),
+        providerOrCenter: v.providerOrCenter.trim(),
+        diagnosisOrDetail: v.diagnosisOrDetail.trim(),
+        rawOcrText: supplementaryOcrText || v.rawOcrText.trim(),
+        ocrEngineUsed: `${modelName.split('/').pop()}`,
+        items: mappedItems,
+        totalBs: Math.round(totalBs * 100) / 100,
+      };
+    } catch {
+      // Continuar con el siguiente modelo de respaldo
+    }
+  }
+
+  return null;
 }
 
 export async function processDocumentWithFreeOcr(
@@ -232,11 +262,11 @@ export async function processDocumentWithFreeOcr(
   const docId = crypto.randomUUID();
   let rawUnlimitedText: string | null = req.preExtractedText?.trim() || null;
 
-  // 1. Intentar Unlimited-OCR Space si aplica
+  // 1. Intentar Unlimited-OCR Space si aplica y aún no tenemos texto limpio
   if (
     !rawUnlimitedText &&
     req.base64Data &&
-    (req.engineMode === 'auto' || req.engineMode === 'unlimited-ocr') &&
+    req.engineMode === 'unlimited-ocr' &&
     options.unlimitedOcrSpaceUrl
   ) {
     rawUnlimitedText = await tryUnlimitedOcrSpace(
@@ -247,7 +277,7 @@ export async function processDocumentWithFreeOcr(
     );
   }
 
-  // 2. Estructurar con Workers AI Vision (o leer directo la foto de WhatsApp si Unlimited-OCR Space estuvo ocupado)
+  // 2. Estructurar con Cloudflare Workers AI Vision (Llama 4 Scout / Mistral Small 3.1)
   if (req.engineMode !== 'heuristic') {
     const aiDoc = await tryWorkersAiVision(options.ai, req, rawUnlimitedText ?? undefined);
     if (aiDoc) return aiDoc;
@@ -256,7 +286,7 @@ export async function processDocumentWithFreeOcr(
   // 3. Fallback determinista sobre el texto OCR disponible
   const fallbackText =
     rawUnlimitedText ||
-    `Archivo recibido: ${req.filename}. Ejecuta en Cloudflare con Workers AI o adjunta texto legible para extracción completa.`;
+    `Archivo recibido: ${req.filename}. No se pudo extraer texto automático en este intento.`;
 
   return buildStructuredDocFromRawOcr({
     id: docId,
@@ -264,6 +294,6 @@ export async function processDocumentWithFreeOcr(
     mimeType: req.mimeType,
     rawText: fallbackText,
     bcvRate: req.bcvRate,
-    engineUsed: rawUnlimitedText ? 'unlimited-ocr' : 'heuristic-fallback',
+    engineUsed: rawUnlimitedText ? 'pdf-text-parser' : 'heuristic-fallback',
   });
 }
