@@ -25,6 +25,8 @@ import {
 } from '../../core/venezuela-helpers';
 import {
   checkSupabaseHealth,
+  deleteCaseFromSupabase,
+  deleteDocumentFromSupabase,
   listCasesFromSupabase,
   listInsuredFromSupabase,
   registerOrUpdateInsured,
@@ -156,6 +158,11 @@ export function App() {
   const [progressLabel, setProgressLabel] = useState<string>('');
   const [toastMessage, setToastMessage] = useState<string>('');
   const [quickInsurerInput, setQuickInsurerInput] = useState<string>('Seguros Mercantil');
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { type: 'case'; caseRecord: CaseRecord }
+    | { type: 'document'; docIndex: number; doc: ExtractedDocument }
+    | null
+  >(null);
 
   useEffect(() => {
     void (async () => {
@@ -452,6 +459,44 @@ export function App() {
     const msg = buildWhatsappClientMessage({ ...activeCase, bcvRate }, templates);
     void navigator.clipboard?.writeText(msg);
     notify('Mensaje copiado al portapapeles listo para pegar en WhatsApp.');
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+
+    if (deleteTarget.type === 'case') {
+      const target = deleteTarget.caseRecord;
+      if (supabaseStatus.schemaReady) {
+        await deleteCaseFromSupabase(target);
+      }
+      const remaining = cases.filter((c) => c.id !== target.id);
+      setCases(remaining);
+      if (activeCaseId === target.id) {
+        if (remaining.length > 0) {
+          setActiveCaseId(remaining[0].id);
+          setSelectedDocIdx(0);
+        } else {
+          setActiveCaseId('');
+          setStageMode('dropzone');
+        }
+      }
+      setDeleteTarget(null);
+      notify(`Caso de "${target.patientName}" eliminado de forma segura.`);
+      return;
+    }
+
+    if (deleteTarget.type === 'document' && activeCase) {
+      const { docIndex, doc } = deleteTarget;
+      if (supabaseStatus.schemaReady) {
+        await deleteDocumentFromSupabase(doc.id, doc.storagePath);
+      }
+      const remainingDocs = activeCase.documents.filter((_, idx) => idx !== docIndex);
+      const updated: CaseRecord = { ...activeCase, documents: remainingDocs };
+      setCases((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setSelectedDocIdx(Math.max(0, docIndex - 1));
+      setDeleteTarget(null);
+      notify(`Archivo "${doc.filename}" eliminado del caso.`);
+    }
   }
 
   const activeTotals = activeCase
@@ -905,6 +950,14 @@ export function App() {
                       >
                         + Agregar foto al caso
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget({ type: 'case', caseRecord: activeCase })}
+                        className="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-700 border border-red-200 text-xs font-semibold hover:bg-red-100 cursor-pointer"
+                        title="Eliminar este caso de forma segura"
+                      >
+                        Eliminar caso
+                      </button>
                     </div>
                   </div>
 
@@ -1215,9 +1268,24 @@ export function App() {
 
                       <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
                         <div className="md:col-span-5 bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
-                          <div className="flex justify-between text-xs text-slate-500">
+                          <div className="flex justify-between items-center gap-2 text-xs text-slate-500">
                             <span className="font-mono truncate">{selectedDoc.filename}</span>
-                            <span className="font-mono">{selectedDoc.ocrEngineUsed}</span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="font-mono">{selectedDoc.ocrEngineUsed}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    type: 'document',
+                                    docIndex: selectedDocIdx,
+                                    doc: selectedDoc,
+                                  })
+                                }
+                                className="px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 font-semibold hover:bg-red-100 cursor-pointer"
+                              >
+                                Quitar
+                              </button>
+                            </div>
                           </div>
                           {selectedDoc.previewDataUrl ? (
                             <img
@@ -1458,7 +1526,7 @@ export function App() {
                         {formatUsd(t.totalUsd)}
                       </td>
                       <td className="py-2.5 px-3">{c.status}</td>
-                      <td className="py-2.5 pl-3 text-right">
+                      <td className="py-2.5 pl-3 text-right space-x-1.5">
                         <button
                           type="button"
                           onClick={() => {
@@ -1469,6 +1537,13 @@ export function App() {
                           className="px-2.5 py-1 rounded bg-blue-600 text-white font-semibold cursor-pointer"
                         >
                           Abrir
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget({ type: 'case', caseRecord: c })}
+                          className="px-2.5 py-1 rounded bg-red-50 text-red-700 border border-red-200 font-semibold hover:bg-red-100 cursor-pointer"
+                        >
+                          Borrar
                         </button>
                       </td>
                     </tr>
@@ -1533,6 +1608,60 @@ export function App() {
             ))}
           </div>
         </section>
+      )}
+
+      {/* MODAL DE CONFIRMACIÓN DE BORRADO SEGURO */}
+      {deleteTarget && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-4 space-y-3 text-xs shadow-lg">
+            <div className="flex justify-between items-center">
+              <h3 className="text-sm font-bold text-red-700">Confirmar Eliminación Segura</h3>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="font-bold text-slate-500 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-slate-700 leading-relaxed">
+              {deleteTarget.type === 'case' ? (
+                <>
+                  ¿Seguro que deseas eliminar el expediente completo de{' '}
+                  <strong>{deleteTarget.caseRecord.patientName}</strong> (
+                  <span className="font-mono">
+                    {deleteTarget.caseRecord.cedulaRif || 'Sin cédula'}
+                  </span>
+                  )? Se borrarán sus{' '}
+                  <strong>{deleteTarget.caseRecord.documents.length} documento(s)</strong> de la
+                  base de datos y del almacenamiento.
+                </>
+              ) : (
+                <>
+                  ¿Seguro que deseas eliminar el archivo{' '}
+                  <strong className="font-mono">{deleteTarget.doc.filename}</strong> de este
+                  expediente? Esta acción no se puede deshacer.
+                </>
+              )}
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-100 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDelete()}
+                className="px-3.5 py-1.5 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700 cursor-pointer"
+              >
+                Sí, Eliminar Definitivamente
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* MODAL CONFIGURACIÓN MOTOR OCR */}

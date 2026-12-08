@@ -250,3 +250,34 @@ export async function listCasesFromSupabase(): Promise<CaseRecord[]> {
     })),
   }));
 }
+
+export async function deleteCaseFromSupabase(caseRecord: CaseRecord): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return false;
+
+  const storagePaths = caseRecord.documents
+    .map((d) => d.storagePath)
+    .filter((p): p is string => Boolean(p));
+
+  if (storagePaths.length > 0) {
+    await supabase.storage.from('documentos').remove(storagePaths);
+  }
+
+  const { error } = await supabase.from('casos').delete().eq('id', caseRecord.id);
+  return !error;
+}
+
+export async function deleteDocumentFromSupabase(
+  docId: string,
+  storagePath?: string,
+): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return false;
+
+  if (storagePath) {
+    await supabase.storage.from('documentos').remove([storagePath]);
+  }
+
+  const { error } = await supabase.from('documentos').delete().eq('id', docId);
+  return !error;
+}
