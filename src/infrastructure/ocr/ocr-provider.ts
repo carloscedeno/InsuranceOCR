@@ -47,6 +47,46 @@ function base64ToUint8Array(base64: string): Uint8Array {
   return bytes;
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function refineDocumentCategory(
+  aiCategory: ExtractedDocument['category'],
+  filename: string,
+  diagnosisOrDetail: string,
+  rawOcrText: string,
+): ExtractedDocument['category'] {
+  const sample = `${filename} ${diagnosisOrDetail} ${rawOcrText}`.toLowerCase();
+
+  if (
+    sample.includes('orden de estudios') ||
+    sample.includes('orden medica') ||
+    sample.includes('orden médica') ||
+    sample.includes('favor realizar')
+  ) {
+    return 'Récipe / Orden Médica';
+  }
+
+  if (
+    aiCategory !== 'Factura / Recibo' &&
+    aiCategory !== 'Presupuesto / Cotización' &&
+    (sample.includes('resonancia') ||
+      sample.includes('estudio radiologico') ||
+      sample.includes('estudio radiológico') ||
+      sample.includes('calcaneo') ||
+      sample.includes('calcáneo') ||
+      sample.includes('grupo oseo') ||
+      sample.includes('laboratorio cl') ||
+      sample.includes('hematologia') ||
+      sample.includes('hematología'))
+  ) {
+    return 'Análisis / Examen';
+  }
+
+  return aiCategory;
+}
+
 function extractFirstJsonObject(raw: string): string | null {
   const start = raw.indexOf('{');
   const end = raw.lastIndexOf('}');
@@ -210,57 +250,68 @@ Reglas de alta precisión:
   const candidateModels = hasImage ? WORKERS_AI_VISION_MODELS : WORKERS_AI_TEXT_FAST_MODELS;
 
   for (const modelName of candidateModels) {
-    try {
-      const aiResult = await ai.run(
-        modelName as keyof AiModels,
-        {
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userContent },
-          ],
-          max_tokens: 600,
-          temperature: 0.1,
-        } as never,
-      );
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const aiResult = await ai.run(
+          modelName as keyof AiModels,
+          {
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userContent },
+            ],
+            max_tokens: 600,
+            temperature: 0.1,
+          } as never,
+        );
 
-      const rawResponse = extractTextFromWorkersAiResult(aiResult);
-      const jsonSlice = extractFirstJsonObject(rawResponse);
-      if (!jsonSlice) continue;
+        const rawResponse = extractTextFromWorkersAiResult(aiResult);
+        const jsonSlice = extractFirstJsonObject(rawResponse);
+        if (!jsonSlice) continue;
 
-      const validated = AiStructuredResponseSchema.safeParse(JSON.parse(jsonSlice));
-      if (!validated.success) continue;
+        const validated = AiStructuredResponseSchema.safeParse(JSON.parse(jsonSlice));
+        if (!validated.success) continue;
 
-      const v = validated.data;
-      const mappedItems = v.items.map((it, idx) => ({
-        id: `${crypto.randomUUID().slice(0, 8)}-${idx}`,
-        concept: it.concept,
-        amountBs:
-          it.currency === 'USD'
-            ? convertUsdToBs(it.amount, req.bcvRate)
-            : Math.round(it.amount * 100) / 100,
-        included: true,
-      }));
+        const v = validated.data;
+        const mappedItems = v.items.map((it, idx) => ({
+          id: `${crypto.randomUUID().slice(0, 8)}-${idx}`,
+          concept: it.concept,
+          amountBs:
+            it.currency === 'USD'
+              ? convertUsdToBs(it.amount, req.bcvRate)
+              : Math.round(it.amount * 100) / 100,
+          included: true,
+        }));
 
-      const totalBs = mappedItems.reduce((acc, cur) => acc + cur.amountBs, 0);
+        const totalBs = mappedItems.reduce((acc, cur) => acc + cur.amountBs, 0);
+        const finalRawText = supplementaryOcrText || v.rawOcrText.trim();
+        const finalCategory = refineDocumentCategory(
+          v.category,
+          req.filename,
+          v.diagnosisOrDetail,
+          finalRawText,
+        );
 
-      return {
-        id: crypto.randomUUID(),
-        filename: req.filename,
-        mimeType: req.mimeType,
-        category: v.category,
-        personName: v.personName.trim(),
-        cedulaRif: normalizeCedulaRif(v.cedulaRif),
-        birthDate: v.birthDate,
-        date: v.date.trim(),
-        providerOrCenter: v.providerOrCenter.trim(),
-        diagnosisOrDetail: v.diagnosisOrDetail.trim(),
-        rawOcrText: supplementaryOcrText || v.rawOcrText.trim(),
-        ocrEngineUsed: `${modelName.split('/').pop()}`,
-        items: mappedItems,
-        totalBs: Math.round(totalBs * 100) / 100,
-      };
-    } catch {
-      // Continuar con el siguiente modelo de respaldo
+        return {
+          id: crypto.randomUUID(),
+          filename: req.filename,
+          mimeType: req.mimeType,
+          category: finalCategory,
+          personName: v.personName.trim(),
+          cedulaRif: normalizeCedulaRif(v.cedulaRif),
+          birthDate: v.birthDate,
+          date: v.date.trim(),
+          providerOrCenter: v.providerOrCenter.trim(),
+          diagnosisOrDetail: v.diagnosisOrDetail.trim(),
+          rawOcrText: finalRawText,
+          ocrEngineUsed: `${modelName.split('/').pop()}`,
+          items: mappedItems,
+          totalBs: Math.round(totalBs * 100) / 100,
+        };
+      } catch {
+        if (attempt === 0) {
+          await sleep(650);
+        }
+      }
     }
   }
 

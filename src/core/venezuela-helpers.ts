@@ -309,7 +309,30 @@ export function evaluateCrossChecks(
     }
   }
 
-  // 3. Estado del checklist
+  // 3. Detectar posibles facturas duplicadas por monto idéntico (> 0)
+  const seenAmounts = new Map<number, string[]>();
+  for (const doc of docs) {
+    if (
+      (doc.category === 'Factura / Recibo' || doc.category === 'Presupuesto / Cotización') &&
+      doc.totalBs > 0
+    ) {
+      const key = Math.round(doc.totalBs * 100) / 100;
+      const list = seenAmounts.get(key) ?? [];
+      list.push(doc.filename);
+      seenAmounts.set(key, list);
+    }
+  }
+  for (const [amount, filenames] of seenAmounts.entries()) {
+    if (filenames.length > 1) {
+      alerts.push({
+        type: 'warning',
+        title: `Posible factura duplicada (${formatBs(amount)})`,
+        detail: `El mismo monto aparece en ${filenames.length} archivos (${filenames.join(', ')}). Verifica en "Desglose Bs. / USD" para no cobrarlo doble.`,
+      });
+    }
+  }
+
+  // 4. Estado del checklist
   const { missing, required } = getMissingRequiredDocs(docs, ramo, templates);
   if (missing.length === 0) {
     alerts.push({

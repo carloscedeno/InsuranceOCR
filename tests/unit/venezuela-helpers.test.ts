@@ -215,4 +215,26 @@ describe('venezuela-helpers y parser-fallback (Core puro)', () => {
     expect(after.some((a) => a.type === 'warning')).toBe(false);
     expect(after.some((a) => a.type === 'success' && a.title.includes('Tomador'))).toBe(true);
   });
+
+  it('alerta cuando dos facturas tienen el mismo monto exacto (posible duplicado)', () => {
+    const f1 = buildStructuredDocFromRawOcr({
+      id: 'f1',
+      filename: 'factura_digital.jpeg',
+      mimeType: 'image/jpeg',
+      rawText: 'Servicios Oseo\nTotal a Pagar Bs. 211.089,40',
+      bcvRate: 935.48,
+      engineUsed: 'llama-4-scout',
+    });
+    const f2 = buildStructuredDocFromRawOcr({
+      id: 'f2',
+      filename: 'Informey y facturas.pdf (Pág 10/10)',
+      mimeType: 'image/jpeg',
+      rawText: 'Servicios Oseo\nTotal a Pagar Bs. 211.089,40',
+      bcvRate: 935.48,
+      engineUsed: 'llama-4-scout',
+    });
+
+    const alerts = evaluateCrossChecks([f1, f2], 'Salud / HCM');
+    expect(alerts.some((a) => a.type === 'warning' && a.title.includes('duplicada'))).toBe(true);
+  });
 });

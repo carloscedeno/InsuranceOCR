@@ -244,31 +244,45 @@ export function App() {
       const flatItems = preparedGroups.flat();
       setProgressLabel(`Extrayendo datos de ${flatItems.length} página(s)/documento(s)...`);
 
-      const extractedDocs: ExtractedDocument[] = await Promise.all(
-        flatItems.map(async ({ item, storagePath }) => {
-          const apiRes = await fetch('/api/ocr/extract', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              filename: item.filename,
-              mimeType: item.mimeType,
-              base64Data: item.base64Data,
-              preExtractedText: item.preExtractedText,
-              bcvRate,
-              engineMode,
-            }),
-          });
+      // Limitar concurrencia a 3 llamadas simultáneas para evitar rate-limits en lotes grandes
+      const extractedDocs: ExtractedDocument[] = new Array(flatItems.length);
+      let cursor = 0;
+      const concurrency = Math.min(3, flatItems.length);
 
-          if (!apiRes.ok) {
-            throw new Error(`Error al leer ${item.filename}`);
+      await Promise.all(
+        Array.from({ length: concurrency }, async () => {
+          while (cursor < flatItems.length) {
+            const idx = cursor;
+            cursor += 1;
+            const { item, storagePath } = flatItems[idx];
+            setProgressLabel(
+              `Leyendo (${idx + 1}/${flatItems.length}): ${item.filename}...`,
+            );
+
+            const apiRes = await fetch('/api/ocr/extract', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                filename: item.filename,
+                mimeType: item.mimeType,
+                base64Data: item.base64Data,
+                preExtractedText: item.preExtractedText,
+                bcvRate,
+                engineMode,
+              }),
+            });
+
+            if (!apiRes.ok) {
+              throw new Error(`Error al leer ${item.filename}`);
+            }
+
+            const payload = (await apiRes.json()) as { document: ExtractedDocument };
+            extractedDocs[idx] = {
+              ...payload.document,
+              previewDataUrl: item.previewDataUrl,
+              storagePath,
+            };
           }
-
-          const payload = (await apiRes.json()) as { document: ExtractedDocument };
-          return {
-            ...payload.document,
-            previewDataUrl: item.previewDataUrl,
-            storagePath,
-          };
         }),
       );
 
