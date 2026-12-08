@@ -223,35 +223,43 @@ export function App() {
     const targetCaseId =
       appendToCurrent && activeCase ? activeCase.id : crypto.randomUUID();
     try {
-      setProgressLabel(`Leyendo ${files.length} archivo(s) en paralelo...`);
-      const extractedDocs: ExtractedDocument[] = await Promise.all(
+      setProgressLabel(`Preparando y leyendo ${files.length} archivo(s) en paralelo...`);
+      const preparedGroups = await Promise.all(
         files.map(async (file) => {
-          const prepared = await prepareFileForOcr(file);
           const storagePath = supabaseStatus.schemaReady
             ? await uploadFileToSupabaseStorage(file, targetCaseId)
             : undefined;
+          const items = await prepareFileForOcr(file);
+          return items.map((item) => ({ item, storagePath }));
+        }),
+      );
 
+      const flatItems = preparedGroups.flat();
+      setProgressLabel(`Extrayendo datos de ${flatItems.length} página(s)/documento(s)...`);
+
+      const extractedDocs: ExtractedDocument[] = await Promise.all(
+        flatItems.map(async ({ item, storagePath }) => {
           const apiRes = await fetch('/api/ocr/extract', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              filename: file.name,
-              mimeType: prepared.mimeType,
-              base64Data: prepared.base64Data,
-              preExtractedText: prepared.preExtractedText,
+              filename: item.filename,
+              mimeType: item.mimeType,
+              base64Data: item.base64Data,
+              preExtractedText: item.preExtractedText,
               bcvRate,
               engineMode,
             }),
           });
 
           if (!apiRes.ok) {
-            throw new Error(`Error al leer ${file.name}`);
+            throw new Error(`Error al leer ${item.filename}`);
           }
 
           const payload = (await apiRes.json()) as { document: ExtractedDocument };
           return {
             ...payload.document,
-            previewDataUrl: prepared.previewDataUrl,
+            previewDataUrl: item.previewDataUrl,
             storagePath,
           };
         }),

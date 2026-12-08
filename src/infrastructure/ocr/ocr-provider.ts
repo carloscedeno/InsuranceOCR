@@ -33,8 +33,8 @@ const WORKERS_AI_TEXT_FAST_MODELS = [
 ] as const;
 
 const WORKERS_AI_VISION_MODELS = [
-  '@cf/meta/llama-4-scout-17b-16e-instruct',
   '@cf/mistralai/mistral-small-3.1-24b-instruct',
+  '@cf/meta/llama-4-scout-17b-16e-instruct',
 ] as const;
 
 function base64ToUint8Array(base64: string): Uint8Array {
@@ -178,9 +178,11 @@ Lee cuidadosamente la imagen y/o el texto adjunto y responde ÚNICAMENTE con un 
     { "concept": "Concepto o medicamento cobrado", "amount": 1250.50, "currency": "VES" | "USD" }
   ]
 }
-Reglas:
+Reglas de alta precisión:
+- Presta EXTREMA atención dígito por dígito a la Cédula/RIF (no confundas 3 con 8, 9 o 5; ni 5 con 6) y copia los dígitos exactos visibles.
 - Si es Cédula de Identidad venezolana, combina NOMBRES + APELLIDOS en "personName" y pon el número con V- o E- en "cedulaRif".
-- Solo llena "items" si es una Factura, Recibo o Presupuesto con montos monetarios explícitos.`;
+- Si es Resonancia Magnética (RMN), Rayos X (RX), Ecografía, Tomografía o Laboratorio, clasifícalo como "Análisis / Examen" (no "Informe Médico").
+- Solo llena "items" si es una Factura, Recibo o Presupuesto con montos monetarios explícitos. Respeta los montos exactos impresos o manuscritos.`;
 
   const cleanBase64 = req.base64Data?.includes(',')
     ? req.base64Data.split(',')[1] ?? ''

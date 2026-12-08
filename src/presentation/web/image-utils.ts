@@ -3,55 +3,93 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-/**
- * Optimiza imágenes de cámara/WhatsApp (máx 1150px) y extrae texto + vista previa de PDFs.
- * Si un PDF es digital (texto >= 80 caracteres), evita enviar la imagen al servidor para
- * responder en <1s con el modelo rápido de texto, conservando la vista previa en el navegador.
- */
-export async function prepareFileForOcr(file: File): Promise<{
+export interface PreparedOcrItem {
+  filename: string;
   mimeType: string;
   base64Data?: string;
   previewDataUrl?: string;
   preExtractedText?: string;
-}> {
+}
+
+const MAX_VISION_DIMENSION = 1600;
+const JPEG_QUALITY = 0.86;
+const MAX_SCANNED_PDF_PAGES = 10;
+
+/**
+ * Optimiza imágenes (máx 1600px, JPEG 0.86 para no borrar dígitos manuscritos ni capturas)
+ * y extrae texto o páginas individuales de PDFs (hasta 10 páginas si es PDF escaneado).
+ */
+export async function prepareFileForOcr(file: File): Promise<PreparedOcrItem[]> {
   if (file.type.startsWith('image/')) {
-    const dataUrl = await compressImageToJpegDataUrl(file, 1150, 0.8);
-    return {
-      mimeType: 'image/jpeg',
-      base64Data: dataUrl,
-      previewDataUrl: dataUrl,
-    };
+    const dataUrl = await compressImageToJpegDataUrl(
+      file,
+      MAX_VISION_DIMENSION,
+      JPEG_QUALITY,
+    );
+    return [
+      {
+        filename: file.name,
+        mimeType: 'image/jpeg',
+        base64Data: dataUrl,
+        previewDataUrl: dataUrl,
+      },
+    ];
   }
 
   if (file.type === 'text/plain') {
     const txt = await file.text();
-    return {
-      mimeType: 'text/plain',
-      preExtractedText: txt,
-    };
+    return [
+      {
+        filename: file.name,
+        mimeType: 'text/plain',
+        preExtractedText: txt,
+      },
+    ];
   }
 
   if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
-    return extractPdfImageAndText(file);
+    return extractPdfItems(file);
   }
 
-  return {
-    mimeType: file.type || 'application/octet-stream',
-  };
+  return [
+    {
+      filename: file.name,
+      mimeType: file.type || 'application/octet-stream',
+    },
+  ];
 }
 
-async function extractPdfImageAndText(file: File): Promise<{
-  mimeType: string;
-  base64Data?: string;
-  previewDataUrl?: string;
-  preExtractedText?: string;
-}> {
+async function renderPdfPageToJpeg(
+  pdf: pdfjsLib.PDFDocumentProxy,
+  pageNumber: number,
+): Promise<string | undefined> {
+  const page = await pdf.getPage(pageNumber);
+  const baseViewport = page.getViewport({ scale: 1 });
+  const targetScale = Math.min(
+    2.2,
+    MAX_VISION_DIMENSION / Math.max(baseViewport.width, baseViewport.height),
+  );
+  const viewport = page.getViewport({ scale: Math.max(1.2, targetScale) });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(viewport.width);
+  canvas.height = Math.round(viewport.height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+  return canvas.toDataURL('image/jpeg', JPEG_QUALITY);
+}
+
+async function extractPdfItems(file: File): Promise<PreparedOcrItem[]> {
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
 
-  // 1. Extraer texto Unicode real de hasta las primeras 5 páginas (si es PDF digital)
+  // 1. Intentar extraer texto Unicode limpio (si es PDF digital)
   const textParts: string[] = [];
-  const maxTextPages = Math.min(pdf.numPages, 5);
+  const maxTextPages = Math.min(pdf.numPages, 8);
   for (let p = 1; p <= maxTextPages; p += 1) {
     const page = await pdf.getPage(p);
     const content = await page.getTextContent();
@@ -64,32 +102,34 @@ async function extractPdfImageAndText(file: File): Promise<{
   }
   const cleanText = textParts.join('\n').trim();
 
-  // 2. Renderizar página 1 para vista previa en el Visor (y para Visión IA si es PDF escaneado)
-  const firstPage = await pdf.getPage(1);
-  const baseViewport = firstPage.getViewport({ scale: 1 });
-  const targetScale = Math.min(1.8, 1150 / Math.max(baseViewport.width, baseViewport.height));
-  const viewport = firstPage.getViewport({ scale: Math.max(1.0, targetScale) });
-
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(viewport.width);
-  canvas.height = Math.round(viewport.height);
-  const ctx = canvas.getContext('2d');
-
-  let previewDataUrl: string | undefined;
-  if (ctx) {
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await firstPage.render({ canvasContext: ctx, viewport, canvas }).promise;
-    previewDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+  if (cleanText.length >= 80) {
+    const previewDataUrl = await renderPdfPageToJpeg(pdf, 1);
+    return [
+      {
+        filename: file.name,
+        mimeType: 'text/plain',
+        previewDataUrl,
+        preExtractedText: cleanText,
+      },
+    ];
   }
 
-  const isDigitalPdf = cleanText.length >= 80;
-  return {
-    mimeType: isDigitalPdf ? 'text/plain' : previewDataUrl ? 'image/jpeg' : 'application/pdf',
-    base64Data: isDigitalPdf ? undefined : previewDataUrl,
-    previewDataUrl,
-    preExtractedText: isDigitalPdf ? cleanText : undefined,
-  };
+  // 2. PDF escaneado: renderizar cada página (hasta 10) para leer informes y facturas completos
+  const totalPagesToRender = Math.min(pdf.numPages, MAX_SCANNED_PDF_PAGES);
+  const items: PreparedOcrItem[] = [];
+  for (let p = 1; p <= totalPagesToRender; p += 1) {
+    const pageJpeg = await renderPdfPageToJpeg(pdf, p);
+    const label =
+      pdf.numPages > 1 ? `${file.name} (Pág ${p}/${pdf.numPages})` : file.name;
+    items.push({
+      filename: label,
+      mimeType: pageJpeg ? 'image/jpeg' : 'application/pdf',
+      base64Data: pageJpeg,
+      previewDataUrl: pageJpeg,
+    });
+  }
+
+  return items;
 }
 
 function compressImageToJpegDataUrl(
