@@ -14,8 +14,8 @@ export function normalizeCedulaRif(raw: string): string {
   const cleaned = raw.trim().toUpperCase();
   if (!cleaned) return '';
 
-  const rifMatch = cleaned.match(/\b([JGVEP])\s*[-.]?\s*(\d{6,9})\s*[-.]?\s*(\d)\b/);
-  if (rifMatch && (rifMatch[1] === 'J' || rifMatch[1] === 'G')) {
+  const rifMatch = cleaned.match(/\b([JG])\s*[-.]?\s*(\d{8})\s*[-.]?\s*(\d)\b/);
+  if (rifMatch) {
     return `${rifMatch[1]}-${rifMatch[2]}-${rifMatch[3]}`;
   }
 
