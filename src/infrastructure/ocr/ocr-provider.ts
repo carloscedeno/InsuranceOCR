@@ -301,6 +301,8 @@ Reglas de alta precisión:
           v.diagnosisOrDetail,
           finalRawText,
         );
+        const fallbackConceptDetail =
+          mappedItems.length > 0 ? mappedItems.map((m) => m.concept).join(', ') : '';
 
         return {
           id: crypto.randomUUID(),
@@ -312,7 +314,7 @@ Reglas de alta precisión:
           birthDate: v.birthDate,
           date: v.date.trim(),
           providerOrCenter: v.providerOrCenter.trim(),
-          diagnosisOrDetail: v.diagnosisOrDetail.trim(),
+          diagnosisOrDetail: v.diagnosisOrDetail.trim() || fallbackConceptDetail,
           rawOcrText: finalRawText,
           ocrEngineUsed: `${modelName.split('/').pop()}`,
           items: mappedItems,

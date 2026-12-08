@@ -1355,20 +1355,20 @@ export function App() {
                                 className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
                               />
                             </div>
-                            <div className="sm:col-span-2">
+                            <div>
                               <label className="block text-slate-500 mb-1">
-                                Diagnóstico / Hallazgo / Concepto Extraído
+                                Proveedor / Clínica / Emisor
                               </label>
                               <input
                                 type="text"
-                                value={selectedDoc.diagnosisOrDetail}
+                                value={selectedDoc.providerOrCenter}
                                 onChange={(e) => {
                                   const val = e.target.value;
                                   void updateActiveCase((c) => ({
                                     ...c,
                                     documents: c.documents.map((d, idx) =>
                                       idx === selectedDocIdx
-                                        ? { ...d, diagnosisOrDetail: val }
+                                        ? { ...d, providerOrCenter: val }
                                         : d,
                                     ),
                                   }));
@@ -1376,6 +1376,236 @@ export function App() {
                                 className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5"
                               />
                             </div>
+                            <div>
+                              <label className="block text-slate-500 mb-1">
+                                Persona / Cédula leída en documento
+                              </label>
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  value={selectedDoc.personName}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    void updateActiveCase((c) => ({
+                                      ...c,
+                                      documents: c.documents.map((d, idx) =>
+                                        idx === selectedDocIdx ? { ...d, personName: val } : d,
+                                      ),
+                                    }));
+                                  }}
+                                  placeholder="Nombre"
+                                  className="w-full bg-slate-50 border border-slate-300 rounded px-2 py-1.5"
+                                />
+                                <input
+                                  type="text"
+                                  value={selectedDoc.cedulaRif}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    void updateActiveCase((c) => ({
+                                      ...c,
+                                      documents: c.documents.map((d, idx) =>
+                                        idx === selectedDocIdx ? { ...d, cedulaRif: val } : d,
+                                      ),
+                                    }));
+                                  }}
+                                  placeholder="V-..."
+                                  className="w-28 bg-slate-50 border border-slate-300 rounded px-2 py-1.5 font-mono"
+                                />
+                              </div>
+                            </div>
+
+                            {(selectedDoc.category === 'Factura / Recibo' ||
+                              selectedDoc.category === 'Presupuesto / Cotización') ? (
+                              <div className="sm:col-span-2 bg-blue-50/60 border border-blue-200 rounded-lg p-3 space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <div className="font-bold text-slate-900">
+                                      Detalle Financiero y Line Items
+                                    </div>
+                                    <div className="text-[11px] text-slate-600">
+                                      Total documento:{' '}
+                                      <strong className="font-mono text-blue-700">
+                                        {formatBs(selectedDoc.totalBs)}
+                                      </strong>{' '}
+                                      (
+                                      <span className="font-mono">
+                                        {formatUsd(convertBsToUsd(selectedDoc.totalBs, bcvRate))}
+                                      </span>
+                                      )
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void updateActiveCase((c) => ({
+                                        ...c,
+                                        documents: c.documents.map((d, idx) => {
+                                          if (idx !== selectedDocIdx) return d;
+                                          const nextItems = [
+                                            ...d.items,
+                                            {
+                                              id: crypto.randomUUID().slice(0, 8),
+                                              concept: 'Nuevo concepto',
+                                              amountBs: 0,
+                                              included: true,
+                                            },
+                                          ];
+                                          const newTotal = nextItems
+                                            .filter((it) => it.included)
+                                            .reduce((acc, it) => acc + it.amountBs, 0);
+                                          return {
+                                            ...d,
+                                            items: nextItems,
+                                            totalBs: Math.round(newTotal * 100) / 100,
+                                          };
+                                        }),
+                                      }));
+                                    }}
+                                    className="px-2.5 py-1 rounded bg-blue-600 text-white font-semibold hover:bg-blue-700 cursor-pointer"
+                                  >
+                                    + Agregar línea
+                                  </button>
+                                </div>
+
+                                {selectedDoc.items.length === 0 ? (
+                                  <p className="text-slate-500 italic">
+                                    Sin líneas desglosadas. Usa "+ Agregar línea" para registrar el monto.
+                                  </p>
+                                ) : (
+                                  <div className="space-y-1.5">
+                                    {selectedDoc.items.map((it, iIdx) => (
+                                      <div
+                                        key={it.id}
+                                        className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 bg-white border border-slate-200 rounded p-1.5"
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={it.included}
+                                          onChange={() => {
+                                            void updateActiveCase((c) => ({
+                                              ...c,
+                                              documents: c.documents.map((d, idx) => {
+                                                if (idx !== selectedDocIdx) return d;
+                                                const nextItems = d.items.map((item, j) =>
+                                                  j === iIdx
+                                                    ? { ...item, included: !item.included }
+                                                    : item,
+                                                );
+                                                const newTotal = nextItems
+                                                  .filter((x) => x.included)
+                                                  .reduce((acc, x) => acc + x.amountBs, 0);
+                                                return {
+                                                  ...d,
+                                                  items: nextItems,
+                                                  totalBs: Math.round(newTotal * 100) / 100,
+                                                };
+                                              }),
+                                            }));
+                                          }}
+                                          className="cursor-pointer shrink-0"
+                                        />
+                                        <input
+                                          type="text"
+                                          value={it.concept}
+                                          onChange={(e) => {
+                                            const val = e.target.value;
+                                            void updateActiveCase((c) => ({
+                                              ...c,
+                                              documents: c.documents.map((d, idx) =>
+                                                idx !== selectedDocIdx
+                                                  ? d
+                                                  : {
+                                                      ...d,
+                                                      items: d.items.map((item, j) =>
+                                                        j === iIdx ? { ...item, concept: val } : item,
+                                                      ),
+                                                    },
+                                              ),
+                                            }));
+                                          }}
+                                          className="flex-1 min-w-[140px] bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                                        />
+                                        <input
+                                          type="number"
+                                          step="0.01"
+                                          value={it.amountBs}
+                                          onChange={(e) => {
+                                            const num = Number.parseFloat(e.target.value) || 0;
+                                            void updateActiveCase((c) => ({
+                                              ...c,
+                                              documents: c.documents.map((d, idx) => {
+                                                if (idx !== selectedDocIdx) return d;
+                                                const nextItems = d.items.map((item, j) =>
+                                                  j === iIdx ? { ...item, amountBs: num } : item,
+                                                );
+                                                const newTotal = nextItems
+                                                  .filter((x) => x.included)
+                                                  .reduce((acc, x) => acc + x.amountBs, 0);
+                                                return {
+                                                  ...d,
+                                                  items: nextItems,
+                                                  totalBs: Math.round(newTotal * 100) / 100,
+                                                };
+                                              }),
+                                            }));
+                                          }}
+                                          className="w-28 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-right font-mono font-semibold"
+                                        />
+                                        <span className="w-16 text-right font-mono text-blue-700 shrink-0">
+                                          {formatUsd(convertBsToUsd(it.amountBs, bcvRate))}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            void updateActiveCase((c) => ({
+                                              ...c,
+                                              documents: c.documents.map((d, idx) => {
+                                                if (idx !== selectedDocIdx) return d;
+                                                const nextItems = d.items.filter((_, j) => j !== iIdx);
+                                                const newTotal = nextItems
+                                                  .filter((x) => x.included)
+                                                  .reduce((acc, x) => acc + x.amountBs, 0);
+                                                return {
+                                                  ...d,
+                                                  items: nextItems,
+                                                  totalBs: Math.round(newTotal * 100) / 100,
+                                                };
+                                              }),
+                                            }));
+                                          }}
+                                          className="text-red-600 font-bold px-1.5 cursor-pointer"
+                                          title="Eliminar línea"
+                                        >
+                                          ✕
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="sm:col-span-2">
+                                <label className="block text-slate-500 mb-1">
+                                  Diagnóstico / Hallazgo / Indicaciones Extraídas
+                                </label>
+                                <input
+                                  type="text"
+                                  value={selectedDoc.diagnosisOrDetail}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    void updateActiveCase((c) => ({
+                                      ...c,
+                                      documents: c.documents.map((d, idx) =>
+                                        idx === selectedDocIdx
+                                          ? { ...d, diagnosisOrDetail: val }
+                                          : d,
+                                      ),
+                                    }));
+                                  }}
+                                  className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5"
+                                />
+                              </div>
+                            )}
                           </div>
 
                           <div>
