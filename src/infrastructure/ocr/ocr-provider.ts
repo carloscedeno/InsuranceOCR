@@ -69,6 +69,17 @@ function refineDocumentCategory(
   }
 
   if (
+    sample.includes('informe medico') ||
+    sample.includes('informe médico') ||
+    sample.includes('impresion diagnostica') ||
+    sample.includes('impresión diagnóstica') ||
+    sample.includes('conducta medica') ||
+    sample.includes('conducta médica')
+  ) {
+    return 'Informe Médico';
+  }
+
+  if (
     aiCategory !== 'Factura / Recibo' &&
     aiCategory !== 'Presupuesto / Cotización' &&
     (sample.includes('resonancia') ||
@@ -213,7 +224,7 @@ Lee cuidadosamente la imagen y/o el texto adjunto y responde ÚNICAMENTE con un 
   "date": "DD/MM/YYYY de consulta, ingreso, examen o emisión",
   "providerOrCenter": "Nombre del laboratorio, clínica, médico, farmacia o SAIME",
   "diagnosisOrDetail": "Diagnóstico médico, resultado del examen (ej. Inmunoglobulina E: 23.0 UI/ml) o resumen clave",
-  "rawOcrText": "Transcripción limpia del texto visible en el documento",
+  "rawOcrText": "Resumen textual breve de los puntos clave visibles (máximo 5 líneas para no truncar el JSON)",
   "items": [
     { "concept": "Concepto o medicamento cobrado", "amount": 1250.50, "currency": "VES" | "USD" }
   ]
@@ -259,7 +270,7 @@ Reglas de alta precisión:
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userContent },
             ],
-            max_tokens: 600,
+            max_tokens: 1000,
             temperature: 0.1,
           } as never,
         );
