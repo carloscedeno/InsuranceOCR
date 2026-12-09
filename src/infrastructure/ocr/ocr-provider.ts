@@ -16,6 +16,10 @@ const AiStructuredResponseSchema = z.object({
   providerOrCenter: z.string().default(''),
   diagnosisOrDetail: z.string().default(''),
   rawOcrText: z.string().default(''),
+  printedBcvRate: z.number().positive().optional(),
+  currency: z.enum(['VES', 'USD']).catch('VES').optional(),
+  hasWetPaidStamp: z.boolean().optional(),
+  hasFiscalMachineNumber: z.boolean().optional(),
   items: z
     .array(
       z.object({
@@ -225,6 +229,10 @@ Lee cuidadosamente la imagen y/o el texto adjunto y responde ÚNICAMENTE con un 
   "providerOrCenter": "Nombre del laboratorio, clínica, médico, farmacia o SAIME",
   "diagnosisOrDetail": "Diagnóstico médico, resultado del examen (ej. Inmunoglobulina E: 23.0 UI/ml) o resumen clave",
   "rawOcrText": "Resumen textual breve de los puntos clave visibles (máximo 5 líneas para no truncar el JSON)",
+  "printedBcvRate": 917.78,
+  "currency": "VES" | "USD",
+  "hasWetPaidStamp": true,
+  "hasFiscalMachineNumber": true,
   "items": [
     { "concept": "Concepto o medicamento cobrado", "amount": 1250.50, "currency": "VES" | "USD" }
   ]
@@ -319,6 +327,10 @@ Reglas de alta precisión:
           ocrEngineUsed: `${modelName.split('/').pop()}`,
           items: mappedItems,
           totalBs: Math.round(totalBs * 100) / 100,
+          bcvRateApplied: v.printedBcvRate,
+          currency: v.currency ?? 'VES',
+          hasWetPaidStamp: v.hasWetPaidStamp,
+          hasFiscalMachineNumber: v.hasFiscalMachineNumber,
         };
       } catch {
         if (attempt === 0) {

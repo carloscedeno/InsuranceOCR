@@ -7,9 +7,15 @@ import {
   evaluateCrossChecks,
   extractCandidateIdentities,
   findMatchingCaseByCedula,
+  getDaysSinceDocumentDate,
+  groupDocumentsByDoctorOrProvider,
   mergeDocumentsIntoCase,
   normalizeCedulaRif,
 } from '../../src/core/venezuela-helpers';
+import {
+  lookupBcvRateInHistory,
+  toIsoDateYmd,
+} from '../../src/infrastructure/ocr/bcv-service';
 import {
   buildStructuredDocFromRawOcr,
   classifyDocumentByText,
@@ -236,5 +242,83 @@ describe('venezuela-helpers y parser-fallback (Core puro)', () => {
 
     const alerts = evaluateCrossChecks([f1, f2], 'Salud / HCM');
     expect(alerts.some((a) => a.type === 'warning' && a.title.includes('duplicada'))).toBe(true);
+  });
+
+  it('calcula USD usando la tasa BCV histórica del día de emisión de cada factura (RF-14)', () => {
+    const history = [
+      { fecha: '2026-11-19', promedio: 917.7751 },
+      { fecha: '2026-11-20', promedio: 918.7662 },
+      { fecha: '2026-11-25', promedio: 922.5637 },
+    ];
+
+    expect(toIsoDateYmd('19/11/2026')).toBe('2026-11-19');
+    expect(lookupBcvRateInHistory(history, '2026-11-19')?.rate).toBe(917.78);
+    // Fin de semana (22/11/2026 domingo) toma el último día hábil anterior (20/11/2026)
+    expect(lookupBcvRateInHistory(history, '2026-11-22')?.rate).toBe(918.77);
+
+    const fac1 = buildStructuredDocFromRawOcr({
+      id: 'f1',
+      filename: 'factura_oseo.jpeg',
+      mimeType: 'image/jpeg',
+      rawText: 'Factura Servicios Oseo\nTotal Bs. 211.089,40',
+      bcvRate: 937.35,
+      engineUsed: 'llama-4-scout',
+    });
+    fac1.bcvRateApplied = 917.78;
+
+    const fac2 = buildStructuredDocFromRawOcr({
+      id: 'f2',
+      filename: 'factura_sanatrix.jpeg',
+      mimeType: 'image/jpeg',
+      rawText: 'Factura Clinica Sanatrix\nTotal Bs. 92.256,00',
+      bcvRate: 937.35,
+      engineUsed: 'llama-4-scout',
+    });
+    fac2.bcvRateApplied = 922.56;
+
+    const totals = computeCaseTotals([fac1, fac2], 937.35);
+    expect(totals.totalBs).toBe(303345.4);
+    expect(totals.totalUsd).toBe(330);
+  });
+
+  it('aplica regla de 30 días continuos con excepción preoperatoria y agrupa por médico (RF-07, RF-12)', () => {
+    const refDate = new Date(2026, 11, 9); // 09/12/2026
+    expect(getDaysSinceDocumentDate('01/11/2026', refDate)).toBe(38);
+
+    const oldInv = buildStructuredDocFromRawOcr({
+      id: 'old1',
+      filename: 'factura_vieja.jpg',
+      mimeType: 'image/jpeg',
+      rawText: 'Factura Dr. Torres\nFecha: 01/11/2026\nTotal Bs. 5000',
+      bcvRate: 900,
+      engineUsed: 'heuristic',
+    });
+    oldInv.providerOrCenter = 'Dr. Ruben Torres';
+
+    const otherDoc = buildStructuredDocFromRawOcr({
+      id: 'd2',
+      filename: 'oseo.jpg',
+      mimeType: 'image/jpeg',
+      rawText: 'Grupo Oseo\nFecha: 19/11/2026\nTotal Bs. 9000',
+      bcvRate: 900,
+      engineUsed: 'heuristic',
+    });
+    otherDoc.providerOrCenter = 'Grupo Oseo';
+
+    const groups = groupDocumentsByDoctorOrProvider([oldInv, otherDoc], 900);
+    expect(groups).toHaveLength(2);
+
+    const withoutEx = evaluateCrossChecks([oldInv], 'Salud / HCM', undefined, {
+      preoperativeException: false,
+      referenceDate: refDate,
+    });
+    expect(withoutEx.some((a) => a.type === 'warning' && a.title.includes('30 días'))).toBe(true);
+
+    const withEx = evaluateCrossChecks([oldInv], 'Salud / HCM', undefined, {
+      preoperativeException: true,
+      referenceDate: refDate,
+    });
+    expect(withEx.some((a) => a.type === 'warning' && a.title.includes('30 días'))).toBe(false);
+    expect(withEx.some((a) => a.type === 'info' && a.title.includes('preoperatoria'))).toBe(true);
   });
 });

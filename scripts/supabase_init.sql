@@ -31,6 +31,8 @@ create table if not exists public.casos (
   diagnostico_motivo text,
   tasa_bcv numeric(12, 4) not null default 64.50,
   estatus text not null default 'En Revisión',
+  ticket_number text,
+  excepcion_preoperatoria boolean not null default false,
   created_at timestamptz not null default now()
 );
 
@@ -49,6 +51,8 @@ create table if not exists public.documentos (
   texto_ocr text not null default '',
   items_json jsonb not null default '[]'::jsonb,
   monto_bs numeric(14, 2) not null default 0,
+  tasa_bcv_doc numeric(12, 4),
+  moneda text default 'VES',
   created_at timestamptz not null default now()
 );
 

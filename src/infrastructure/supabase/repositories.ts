@@ -37,6 +37,8 @@ interface DbDocRow {
   texto_ocr: string | null;
   items_json: ExtractedDocument['items'] | null;
   monto_bs: number | string | null;
+  tasa_bcv_doc: number | string | null;
+  moneda: 'VES' | 'USD' | null;
 }
 
 interface DbCaseRow {
@@ -53,6 +55,8 @@ interface DbCaseRow {
   diagnostico_motivo: string | null;
   tasa_bcv: number | string;
   estatus: CaseStatus;
+  ticket_number: string | null;
+  excepcion_preoperatoria: boolean | null;
   created_at: string;
   documentos?: DbDocRow[];
 }
@@ -177,6 +181,8 @@ export async function saveCaseToSupabase(caseRecord: CaseRecord): Promise<boolea
     diagnostico_motivo: caseRecord.diagnosisOrReason,
     tasa_bcv: caseRecord.bcvRate,
     estatus: caseRecord.status,
+    ticket_number: caseRecord.ticketNumber ?? null,
+    excepcion_preoperatoria: Boolean(caseRecord.preoperativeException),
   });
 
   if (caseErr) return false;
@@ -196,6 +202,8 @@ export async function saveCaseToSupabase(caseRecord: CaseRecord): Promise<boolea
       texto_ocr: doc.rawOcrText,
       items_json: doc.items,
       monto_bs: doc.totalBs,
+      tasa_bcv_doc: doc.bcvRateApplied ?? null,
+      moneda: doc.currency ?? 'VES',
     }));
 
     const { error: docsErr } = await supabase.from('documentos').upsert(docRows);
@@ -231,6 +239,8 @@ export async function listCasesFromSupabase(): Promise<CaseRecord[]> {
     diagnosisOrReason: row.diagnostico_motivo ?? '',
     bcvRate: Number(row.tasa_bcv) || 64.5,
     status: row.estatus,
+    ticketNumber: row.ticket_number ?? undefined,
+    preoperativeException: Boolean(row.excepcion_preoperatoria),
     createdAt: row.created_at,
     documents: (row.documentos ?? []).map((d) => ({
       id: d.id,
@@ -247,6 +257,8 @@ export async function listCasesFromSupabase(): Promise<CaseRecord[]> {
       ocrEngineUsed: 'supabase-saved',
       items: Array.isArray(d.items_json) ? d.items_json : [],
       totalBs: Number(d.monto_bs) || 0,
+      bcvRateApplied: d.tasa_bcv_doc ? Number(d.tasa_bcv_doc) : undefined,
+      currency: d.moneda ?? 'VES',
     })),
   }));
 }

@@ -32,15 +32,18 @@ export function buildExpedienteExcelXml(caseRecord: CaseRecord): string {
     ['Total Reconocido (USD)', totals.totalUsd],
   ];
 
-  const expenseRows: Array<[string, string, string, number, number, string]> = [];
+  const expenseRows: Array<[string, string, string, number, number, number, string]> = [];
   for (const doc of caseRecord.documents) {
+    const docRate =
+      doc.bcvRateApplied && doc.bcvRateApplied > 0 ? doc.bcvRateApplied : caseRecord.bcvRate;
     for (const item of doc.items) {
       expenseRows.push([
         doc.date || caseRecord.eventDate,
         doc.providerOrCenter || doc.filename,
         item.concept,
         item.amountBs,
-        convertBsToUsd(item.amountBs, caseRecord.bcvRate),
+        docRate,
+        convertBsToUsd(item.amountBs, docRate),
         item.included ? 'Incluido' : 'Excluido',
       ]);
     }
@@ -64,7 +67,7 @@ export function buildExpedienteExcelXml(caseRecord: CaseRecord): string {
  <Worksheet ss:Name="2_Desglose_Bs_USD">
   <Table>
    <Row>
-    ${['Fecha', 'Proveedor', 'Concepto', 'Monto Bs.', 'Equiv. USD', 'Estado'].map(renderCell).join('')}
+    ${['Fecha', 'Proveedor', 'Concepto', 'Monto Bs.', 'Tasa BCV (Fecha)', 'Equiv. USD', 'Estado'].map(renderCell).join('')}
    </Row>
    ${expenseRows.map((r) => `<Row>${r.map(renderCell).join('')}</Row>`).join('\n   ')}
   </Table>

@@ -12,6 +12,9 @@ export const CaseStatusSchema = z.enum([
   'En Revisión',
   'Listo para Aseguradora',
   'Enviado',
+  'Enviado con Documentos Pendientes',
+  'Reconsideración',
+  'Rechazado',
   'Cerrado',
 ]);
 export type CaseStatus = z.infer<typeof CaseStatusSchema>;
@@ -61,6 +64,12 @@ export const ExtractedDocumentSchema = z.object({
   ocrEngineUsed: z.string().default('heuristic'),
   items: z.array(ExpenseItemSchema).default([]),
   totalBs: z.number().nonnegative().default(0),
+  bcvRateApplied: z.number().positive().optional(),
+  currency: z.enum(['VES', 'USD']).default('VES').optional(),
+  doctorOrSpecialty: z.string().optional(),
+  hasWetPaidStamp: z.boolean().optional(),
+  hasFiscalMachineNumber: z.boolean().optional(),
+  hasPaymentSupport: z.boolean().optional(),
 });
 export type ExtractedDocument = z.infer<typeof ExtractedDocumentSchema>;
 
@@ -96,6 +105,8 @@ export const CaseRecordSchema = z.object({
   diagnosisOrReason: z.string(),
   bcvRate: z.number().positive(),
   status: CaseStatusSchema,
+  ticketNumber: z.string().optional(),
+  preoperativeException: z.boolean().default(false).optional(),
   documents: z.array(ExtractedDocumentSchema),
   createdAt: z.string().optional(),
 });

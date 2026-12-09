@@ -1,6 +1,9 @@
 import { Hono } from 'hono';
 import { OcrExtractRequestSchema } from '../../shared/schemas';
-import { fetchCurrentBcvRate } from '../../infrastructure/ocr/bcv-service';
+import {
+  fetchBcvRateForDate,
+  fetchCurrentBcvRate,
+} from '../../infrastructure/ocr/bcv-service';
 import { processDocumentWithFreeOcr } from '../../infrastructure/ocr/ocr-provider';
 
 const app = new Hono<{ Bindings: Env }>();
@@ -15,7 +18,10 @@ app.get('/api/health', (c) => {
 });
 
 app.get('/api/bcv-rate', async (c) => {
-  const bcv = await fetchCurrentBcvRate();
+  const dateParam = c.req.query('date');
+  const bcv = dateParam
+    ? await fetchBcvRateForDate(dateParam)
+    : await fetchCurrentBcvRate();
   return c.json(bcv);
 });
 
@@ -55,6 +61,16 @@ app.post('/api/ocr/extract', async (c) => {
       ai: c.env?.AI,
       unlimitedOcrSpaceUrl: c.env?.UNLIMITED_OCR_SPACE_URL,
     });
+
+    if (
+      (extracted.category === 'Factura / Recibo' ||
+        extracted.category === 'Presupuesto / Cotización') &&
+      !extracted.bcvRateApplied &&
+      extracted.date
+    ) {
+      const hist = await fetchBcvRateForDate(extracted.date);
+      extracted.bcvRateApplied = hist.rate;
+    }
 
     console.log(
       JSON.stringify({

@@ -59,27 +59,105 @@ export function formatUsd(amount: number): string {
   })}`;
 }
 
+export function getDocumentEffectiveTotalBs(doc: ExtractedDocument): number {
+  if (doc.items.length > 0) {
+    return doc.items
+      .filter((item) => item.included)
+      .reduce((acc, item) => acc + item.amountBs, 0);
+  }
+  return doc.totalBs > 0 ? doc.totalBs : 0;
+}
+
 export function computeCaseTotals(
   docs: ExtractedDocument[],
-  bcvRate: number,
+  defaultBcvRate: number,
 ): { totalBs: number; totalUsd: number } {
   let totalBs = 0;
+  let totalUsd = 0;
 
   for (const doc of docs) {
-    if (doc.items.length > 0) {
-      for (const item of doc.items) {
-        if (item.included) totalBs += item.amountBs;
-      }
-    } else if (doc.totalBs > 0) {
-      totalBs += doc.totalBs;
+    const docBs = getDocumentEffectiveTotalBs(doc);
+    if (docBs <= 0) continue;
+
+    const rateForDoc =
+      doc.bcvRateApplied && doc.bcvRateApplied > 0 ? doc.bcvRateApplied : defaultBcvRate;
+    totalBs += docBs;
+    totalUsd += convertBsToUsd(docBs, rateForDoc);
+  }
+
+  return {
+    totalBs: Math.round(totalBs * 100) / 100,
+    totalUsd: Math.round(totalUsd * 100) / 100,
+  };
+}
+
+/**
+ * Calcula días continuos transcurridos desde una fecha DD/MM/YYYY hasta hoy (regla de 30 días, RF-12).
+ */
+export function getDaysSinceDocumentDate(
+  rawDate: string,
+  referenceDate: Date = new Date(),
+): number | null {
+  const match = rawDate.trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](20\d{2})$/);
+  if (!match) return null;
+
+  const day = Number.parseInt(match[1], 10);
+  const month = Number.parseInt(match[2], 10) - 1;
+  const year = Number.parseInt(match[3], 10);
+  const docTime = new Date(year, month, day).getTime();
+  if (!Number.isFinite(docTime)) return null;
+
+  const refMidnight = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate(),
+  ).getTime();
+
+  return Math.floor((refMidnight - docTime) / (1000 * 60 * 60 * 24));
+}
+
+export interface DoctorGroupSummary {
+  groupName: string;
+  docCount: number;
+  totalBs: number;
+  totalUsd: number;
+  filenames: string[];
+}
+
+/**
+ * Agrupa documentos y montos por médico o centro emisor (RF-07).
+ */
+export function groupDocumentsByDoctorOrProvider(
+  docs: ExtractedDocument[],
+  defaultBcvRate: number,
+): DoctorGroupSummary[] {
+  const map = new Map<string, DoctorGroupSummary>();
+
+  for (const doc of docs) {
+    const rawLabel = (doc.doctorOrSpecialty || doc.providerOrCenter || 'Sin médico/emisor').trim();
+    const key = rawLabel.split(/[-·]/)[0]?.trim() || rawLabel;
+    const docBs = getDocumentEffectiveTotalBs(doc);
+    const rate = doc.bcvRateApplied && doc.bcvRateApplied > 0 ? doc.bcvRateApplied : defaultBcvRate;
+    const docUsd = convertBsToUsd(docBs, rate);
+
+    const existing = map.get(key);
+    if (existing) {
+      existing.docCount += 1;
+      existing.totalBs = Math.round((existing.totalBs + docBs) * 100) / 100;
+      existing.totalUsd = Math.round((existing.totalUsd + docUsd) * 100) / 100;
+      existing.filenames.push(doc.filename);
+    } else {
+      map.set(key, {
+        groupName: key,
+        docCount: 1,
+        totalBs: Math.round(docBs * 100) / 100,
+        totalUsd: Math.round(docUsd * 100) / 100,
+        filenames: [doc.filename],
+      });
     }
   }
 
-  const roundedBs = Math.round(totalBs * 100) / 100;
-  return {
-    totalBs: roundedBs,
-    totalUsd: convertBsToUsd(roundedBs, bcvRate),
-  };
+  return Array.from(map.values());
 }
 
 export function inferRamoFromDocuments(docs: ExtractedDocument[]): RamoType {
@@ -239,7 +317,13 @@ export function evaluateCrossChecks(
   docs: ExtractedDocument[],
   ramo: RamoType,
   templates?: RamoTemplate[],
-  assignedIdentities?: { cedulaRif?: string; titularCedula?: string; titularName?: string },
+  assignedIdentities?: {
+    cedulaRif?: string;
+    titularCedula?: string;
+    titularName?: string;
+    preoperativeException?: boolean;
+    referenceDate?: Date;
+  },
 ): CrossCheckAlert[] {
   const alerts: CrossCheckAlert[] = [];
   if (docs.length === 0) return alerts;
@@ -332,7 +416,66 @@ export function evaluateCrossChecks(
     }
   }
 
-  // 4. Estado del checklist
+  // 4. Regla de 30 días continuos (RF-12) con excepción preoperatoria
+  const refDate = assignedIdentities?.referenceDate ?? new Date();
+  const expiredInvoices: string[] = [];
+  for (const doc of docs) {
+    if (
+      (doc.category === 'Factura / Recibo' || doc.category === 'Presupuesto / Cotización') &&
+      doc.date
+    ) {
+      const days = getDaysSinceDocumentDate(doc.date, refDate);
+      if (days !== null && days > 30) {
+        expiredInvoices.push(`${doc.filename} (${days} días)`);
+      }
+    }
+  }
+  if (expiredInvoices.length > 0 && !assignedIdentities?.preoperativeException) {
+    alerts.push({
+      type: 'warning',
+      title: 'Facturas con más de 30 días continuos (Extemporáneas — RF-12)',
+      detail: `Superan el plazo de 30 días: ${expiredInvoices.join(', ')}. Activa "Excepción preoperatoria" si el paciente esperaba cirugía.`,
+    });
+  } else if (expiredInvoices.length > 0 && assignedIdentities?.preoperativeException) {
+    alerts.push({
+      type: 'info',
+      title: 'Excepción preoperatoria activa (RF-12)',
+      detail: `Se justifican ${expiredInvoices.length} factura(s) > 30 días por espera de intervención quirúrgica.`,
+    });
+  }
+
+  // 5. Diagnóstico médico definitivo vs control normal (RF-09) y sellos fiscales (RF-10)
+  for (const doc of docs) {
+    if (doc.category === 'Informe Médico') {
+      const diagLower = `${doc.diagnosisOrDetail} ${doc.rawOcrText}`.toLowerCase();
+      if (
+        diagLower.includes('control normal') ||
+        diagLower.includes('sin patologia') ||
+        diagLower.includes('sin patología')
+      ) {
+        alerts.push({
+          type: 'warning',
+          title: `Posible informe sin patología confirmada (${doc.filename} — RF-09)`,
+          detail:
+            'Las aseguradoras suelen objetar casos puramente diagnósticos donde todo resulta normal. Verifica que exista diagnóstico claro.',
+        });
+      }
+    }
+    if (doc.category === 'Factura / Recibo') {
+      const missingChecks: string[] = [];
+      if (doc.hasWetPaidStamp === false) missingChecks.push('sello húmedo de pagado');
+      if (doc.hasFiscalMachineNumber === false) missingChecks.push('N° máquina fiscal');
+      if (missingChecks.length > 0) {
+        alerts.push({
+          type: 'warning',
+          title: `Revisión de soporte fiscal en ${doc.filename} (RF-10)`,
+          detail: `Verifica si requiere: ${missingChecks.join(' / ')} antes de subir al portal.`,
+        });
+      }
+    }
+  }
+
+  // 6. Estado del checklist
   const { missing, required } = getMissingRequiredDocs(docs, ramo, templates);
   if (missing.length === 0) {
     alerts.push({

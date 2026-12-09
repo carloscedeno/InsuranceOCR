@@ -28,6 +28,7 @@ function dataUrlToBytes(dataUrl: string): Uint8Array {
  */
 export async function generateUnifiedExpedientePdf(
   caseRecord: CaseRecord,
+  mode: 'all' | 'medical_only' = 'all',
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create();
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -79,7 +80,16 @@ export async function generateUnifiedExpedientePdf(
   });
   cursorY -= 20;
 
-  const sortedDocs = [...caseRecord.documents].sort(
+  const filteredDocs =
+    mode === 'medical_only'
+      ? caseRecord.documents.filter(
+          (d) =>
+            d.category !== 'Factura / Recibo' &&
+            d.category !== 'Presupuesto / Cotización',
+        )
+      : caseRecord.documents;
+
+  const sortedDocs = [...filteredDocs].sort(
     (a, b) => (CATEGORY_ORDER[a.category] ?? 99) - (CATEGORY_ORDER[b.category] ?? 99),
   );
 

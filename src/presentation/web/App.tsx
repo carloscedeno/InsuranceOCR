@@ -20,6 +20,7 @@ import {
   formatBs,
   formatUsd,
   getMissingRequiredDocs,
+  groupDocumentsByDoctorOrProvider,
   mergeDocumentsIntoCase,
   normalizeCedulaRif,
 } from '../../core/venezuela-helpers';
@@ -140,6 +141,8 @@ export function App() {
   const [globalView, setGlobalView] = useState<'main' | 'crm' | 'templates'>('main');
   const [stageMode, setStageMode] = useState<'dropzone' | 'case'>('dropzone');
   const [detailTab, setDetailTab] = useState<'cruce' | 'docs' | 'montos' | 'pdf'>('cruce');
+  const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const [pdfMode, setPdfMode] = useState<'all' | 'medical_only'>('all');
   const [engineMode, setEngineMode] = useState<OcrEngineMode>('auto');
   const [showSettings, setShowSettings] = useState<boolean>(false);
 
@@ -440,19 +443,24 @@ export function App() {
     }
   }
 
-  async function handleDownloadPdf() {
+  async function handleDownloadPdf(mode: 'all' | 'medical_only' = pdfMode) {
     if (!activeCase) return;
-    const bytes = await generateUnifiedExpedientePdf({ ...activeCase, bcvRate });
+    const bytes = await generateUnifiedExpedientePdf({ ...activeCase, bcvRate }, mode);
     const safeBytes = new Uint8Array(bytes.byteLength);
     safeBytes.set(bytes);
     const blob = new Blob([safeBytes], { type: 'application/pdf' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Expediente_${activeCase.cedulaRif || 'Caso'}.pdf`;
+    const suffix = mode === 'medical_only' ? '_Medicos' : '';
+    link.download = `Expediente_${activeCase.cedulaRif || 'Caso'}${suffix}.pdf`;
     link.click();
     URL.revokeObjectURL(url);
-    notify('PDF único comprimido descargado correctamente.');
+    notify(
+      mode === 'medical_only'
+        ? 'PDF médico (sin facturas) descargado correctamente.'
+        : 'PDF único comprimido descargado correctamente.',
+    );
   }
 
   function handleDownloadExcel() {
@@ -525,11 +533,16 @@ export function App() {
     ? extractCandidateIdentities(activeCase.documents)
     : [];
 
+  const doctorGroups = activeCase
+    ? groupDocumentsByDoctorOrProvider(activeCase.documents, bcvRate)
+    : [];
+
   const activeAlerts = activeCase
     ? evaluateCrossChecks(activeCase.documents, activeCase.ramo, templates, {
         cedulaRif: activeCase.cedulaRif,
         titularCedula: activeCase.titularCedula,
         titularName: activeCase.titularName,
+        preoperativeException: activeCase.preoperativeException,
       })
     : [];
 
@@ -940,8 +953,25 @@ export function App() {
                         <option value="En Revisión">En Revisión</option>
                         <option value="Listo para Aseguradora">Listo para Aseguradora</option>
                         <option value="Enviado">Enviado</option>
+                        <option value="Enviado con Documentos Pendientes">
+                          Enviado con Documentos Pendientes
+                        </option>
+                        <option value="Reconsideración">Reconsideración</option>
+                        <option value="Rechazado">Rechazado</option>
                         <option value="Cerrado">Cerrado</option>
                       </select>
+                      <input
+                        type="text"
+                        value={activeCase.ticketNumber ?? ''}
+                        onChange={(e) =>
+                          void updateActiveCase((c) => ({
+                            ...c,
+                            ticketNumber: e.target.value,
+                          }))
+                        }
+                        placeholder="N° Ticket / Incidencia"
+                        className="w-36 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono"
+                      />
 
                       <input
                         ref={addMoreInputRef}
@@ -1109,10 +1139,44 @@ export function App() {
                   {/* PESTAÑA CRUCE */}
                   {detailTab === 'cruce' && (
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                      <div className="md:col-span-7 space-y-2">
-                        <h3 className="text-xs font-bold uppercase text-slate-500">
-                          Auditoría Cruzada entre Documentos
-                        </h3>
+                      <div className="md:col-span-7 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="text-xs font-bold uppercase text-slate-500">
+                            Auditoría Cruzada entre Documentos
+                          </h3>
+                          <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(activeCase.preoperativeException)}
+                              onChange={() =>
+                                void updateActiveCase((c) => ({
+                                  ...c,
+                                  preoperativeException: !c.preoperativeException,
+                                }))
+                              }
+                            />
+                            <span>Excepción preoperatoria (&gt;30 días)</span>
+                          </label>
+                        </div>
+
+                        {doctorGroups.length > 1 && (
+                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-1.5 text-xs">
+                            <div className="font-bold text-slate-700">
+                              Agrupación por Médico / Emisor ({doctorGroups.length} grupos — RF-07):
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {doctorGroups.map((g) => (
+                                <span
+                                  key={g.groupName}
+                                  className="px-2 py-1 rounded bg-white border border-slate-200 text-slate-700"
+                                >
+                                  <strong>{g.groupName}</strong> · {g.docCount} doc(s)
+                                  {g.totalBs > 0 ? ` · ${formatUsd(g.totalUsd)}` : ''}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                         {activeAlerts.map((a, i) => (
                           <div
                             key={i}
@@ -1284,8 +1348,31 @@ export function App() {
                         <div className="md:col-span-5 bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
                           <div className="flex justify-between items-center gap-2 text-xs text-slate-500">
                             <span className="font-mono truncate">{selectedDoc.filename}</span>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="font-mono">{selectedDoc.ocrEngineUsed}</span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setZoomLevel((z) => Math.max(1, z - 0.5))}
+                                className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-bold hover:bg-slate-100 cursor-pointer"
+                                title="Alejar"
+                              >
+                                -
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setZoomLevel(1)}
+                                className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px] cursor-pointer"
+                                title="Tamaño normal"
+                              >
+                                {Math.round(zoomLevel * 100)}%
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setZoomLevel((z) => Math.min(2.5, z + 0.5))}
+                                className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-bold hover:bg-slate-100 cursor-pointer"
+                                title="Acercar zoom"
+                              >
+                                +
+                              </button>
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1302,11 +1389,17 @@ export function App() {
                             </div>
                           </div>
                           {selectedDoc.previewDataUrl ? (
-                            <img
-                              src={selectedDoc.previewDataUrl}
-                              alt={selectedDoc.filename}
-                              className="w-full max-h-80 object-contain rounded border border-slate-300 bg-white"
-                            />
+                            <div className="w-full max-h-96 overflow-auto rounded border border-slate-300 bg-white">
+                              <img
+                                src={selectedDoc.previewDataUrl}
+                                alt={selectedDoc.filename}
+                                style={{
+                                  width: `${zoomLevel * 100}%`,
+                                  maxWidth: 'none',
+                                }}
+                                className="object-contain transition-all"
+                              />
+                            </div>
                           ) : (
                             <div className="bg-white border border-slate-200 rounded p-3 text-xs font-mono whitespace-pre-wrap max-h-72 overflow-y-auto">
                               {selectedDoc.rawOcrText}
@@ -1422,16 +1515,75 @@ export function App() {
                                     <div className="font-bold text-slate-900">
                                       Detalle Financiero y Line Items
                                     </div>
-                                    <div className="text-[11px] text-slate-600">
-                                      Total documento:{' '}
-                                      <strong className="font-mono text-blue-700">
-                                        {formatBs(selectedDoc.totalBs)}
-                                      </strong>{' '}
-                                      (
-                                      <span className="font-mono">
-                                        {formatUsd(convertBsToUsd(selectedDoc.totalBs, bcvRate))}
+                                    <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-2 mt-0.5">
+                                      <span>
+                                        Total:{' '}
+                                        <strong className="font-mono text-blue-700">
+                                          {formatBs(selectedDoc.totalBs)}
+                                        </strong>{' '}
+                                        (
+                                        <span className="font-mono">
+                                          {formatUsd(
+                                            convertBsToUsd(
+                                              selectedDoc.totalBs,
+                                              selectedDoc.bcvRateApplied || bcvRate,
+                                            ),
+                                          )}
+                                        </span>
+                                        )
                                       </span>
-                                      )
+                                      <span className="inline-flex items-center gap-1">
+                                        · Tasa BCV fecha:
+                                        <input
+                                          type="number"
+                                          step="0.01"
+                                          value={selectedDoc.bcvRateApplied ?? bcvRate}
+                                          onChange={(e) => {
+                                            const r = Number.parseFloat(e.target.value);
+                                            if (!Number.isFinite(r) || r <= 0) return;
+                                            void updateActiveCase((c) => ({
+                                              ...c,
+                                              documents: c.documents.map((d, idx) =>
+                                                idx === selectedDocIdx
+                                                  ? { ...d, bcvRateApplied: r }
+                                                  : d,
+                                              ),
+                                            }));
+                                          }}
+                                          className="w-20 bg-white border border-blue-200 rounded px-1.5 py-0.5 font-mono font-semibold"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (!selectedDoc.date) return;
+                                            void (async () => {
+                                              const res = await fetch(
+                                                `/api/bcv-rate?date=${encodeURIComponent(selectedDoc.date)}`,
+                                              );
+                                              if (!res.ok) return;
+                                              const json = (await res.json()) as { rate?: number };
+                                              if (typeof json.rate === 'number' && json.rate > 0) {
+                                                const histRate = json.rate;
+                                                await updateActiveCase((c) => ({
+                                                  ...c,
+                                                  documents: c.documents.map((d, idx) =>
+                                                    idx === selectedDocIdx
+                                                      ? { ...d, bcvRateApplied: histRate }
+                                                      : d,
+                                                  ),
+                                                }));
+                                                notify(
+                                                  `Tasa BCV del ${selectedDoc.date} aplicada: Bs. ${histRate}`,
+                                                );
+                                              }
+                                            })();
+                                          }}
+                                          className="px-1.5 py-0.5 rounded bg-white border border-blue-300 text-blue-700 font-semibold hover:bg-blue-100 cursor-pointer"
+                                          title="Consultar tasa oficial BCV de la fecha de esta factura"
+                                        >
+                                          BCV del día
+                                        </button>
+                                      </span>
                                     </div>
                                   </div>
                                   <button
@@ -1640,14 +1792,19 @@ export function App() {
                           <tr className="border-b border-slate-200 text-slate-500">
                             <th className="py-2 pr-2">Incluir</th>
                             <th className="py-2 px-2">Concepto / Ítem</th>
-                            <th className="py-2 px-2">Archivo</th>
+                            <th className="py-2 px-2">Archivo (Fecha)</th>
                             <th className="py-2 px-2 text-right">Monto Bs.</th>
+                            <th className="py-2 px-2 text-right">BCV (Fecha)</th>
                             <th className="py-2 pl-2 text-right">Equiv. USD</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {activeCase.documents.flatMap((doc, dIdx) =>
-                            doc.items.map((it, iIdx) => (
+                          {activeCase.documents.flatMap((doc, dIdx) => {
+                            const docRate =
+                              doc.bcvRateApplied && doc.bcvRateApplied > 0
+                                ? doc.bcvRateApplied
+                                : bcvRate;
+                            return doc.items.map((it, iIdx) => (
                               <tr
                                 key={it.id}
                                 className={`border-b border-slate-100 ${
@@ -1679,16 +1836,21 @@ export function App() {
                                   />
                                 </td>
                                 <td className="py-2 px-2 font-medium">{it.concept}</td>
-                                <td className="py-2 px-2 text-slate-500">{doc.filename}</td>
+                                <td className="py-2 px-2 text-slate-500">
+                                  {doc.filename} {doc.date ? `(${doc.date})` : ''}
+                                </td>
                                 <td className="py-2 px-2 text-right font-mono">
                                   {formatBs(it.amountBs)}
                                 </td>
+                                <td className="py-2 px-2 text-right font-mono text-slate-600">
+                                  {docRate.toFixed(2)}
+                                </td>
                                 <td className="py-2 pl-2 text-right font-mono font-bold text-blue-700">
-                                  {formatUsd(convertBsToUsd(it.amountBs, bcvRate))}
+                                  {formatUsd(convertBsToUsd(it.amountBs, docRate))}
                                 </td>
                               </tr>
-                            )),
-                          )}
+                            ));
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -1697,15 +1859,41 @@ export function App() {
                   {/* PESTAÑA WHATSAPP Y ORDEN PDF */}
                   {detailTab === 'pdf' && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                      <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2">
-                        <div className="font-bold">Documentos que entrarán al PDF Único:</div>
+                      <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2.5">
+                        <div className="font-bold">Empaquetado PDF según Aseguradora (RF-20):</div>
+                        <select
+                          value={pdfMode}
+                          onChange={(e) => setPdfMode(e.target.value as 'all' | 'medical_only')}
+                          className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-semibold"
+                        >
+                          <option value="all">
+                            Unir todo en 1 PDF (ej. Seguros Mercantil)
+                          </option>
+                          <option value="medical_only">
+                            Unir solo informes y estudios (sin facturas)
+                          </option>
+                        </select>
                         <ol className="list-decimal list-inside space-y-1 text-slate-600">
-                          {activeCase.documents.map((d) => (
-                            <li key={d.id}>
-                              <strong>{d.category}</strong> — {d.filename}
-                            </li>
-                          ))}
+                          {activeCase.documents
+                            .filter(
+                              (d) =>
+                                pdfMode === 'all' ||
+                                (d.category !== 'Factura / Recibo' &&
+                                  d.category !== 'Presupuesto / Cotización'),
+                            )
+                            .map((d) => (
+                              <li key={d.id}>
+                                <strong>{d.category}</strong> — {d.filename}
+                              </li>
+                            ))}
                         </ol>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadPdf(pdfMode)}
+                          className="w-full bg-blue-600 text-white py-2 rounded font-bold hover:bg-blue-700 cursor-pointer"
+                        >
+                          Descargar PDF ({pdfMode === 'all' ? 'Completo' : 'Solo Médicos'})
+                        </button>
                       </div>
                       <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2">
                         <div className="flex justify-between items-center">
