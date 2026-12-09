@@ -108,4 +108,66 @@ describe('Integración API Cloudflare Worker y Exportadores', () => {
     expect(excelXml).toContain('3_Soportes_OCR');
     expect(excelXml).toContain('Pedro Salazar');
   });
+
+  it('tolera campos opcionales en null devueltos por modelos de Workers AI sin descartar el documento', async () => {
+    const mockAiWithNulls = {
+      run: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                category: 'Informe Médico',
+                personName: 'Pedro Rojas Rangel',
+                cedulaRif: 'V-13833845',
+                birthDate: null,
+                date: '11/11/2026',
+                providerOrCenter: 'Clínica Sanatrix',
+                diagnosisOrDetail: 'Tendinitis aguda del Aquiles Derecho',
+                rawOcrText: 'Paciente: Pedro Rojas Rangel CI 13833845',
+                printedBcvRate: null,
+                currency: null,
+                hasWetPaidStamp: null,
+                hasFiscalMachineNumber: null,
+                issuerRif: null,
+                invoiceNumber: null,
+                controlNumber: null,
+                hasFiscalAddress: null,
+                isDeliveryNoteOrNonFiscal: null,
+                items: [],
+              }),
+            },
+          },
+        ],
+      }),
+    } as unknown as Ai;
+
+    const envWithMockAi = {
+      ...mockEnv,
+      AI: mockAiWithNulls,
+    } as unknown as Env;
+
+    const res = await app.request(
+      '/api/ocr/extract',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filename: 'informe.jpg',
+          mimeType: 'image/jpeg',
+          base64Data: 'ZmFrZQ==',
+          bcvRate: 937.35,
+          engineMode: 'workers-ai',
+        }),
+      },
+      envWithMockAi,
+    );
+
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      document: { personName: string; cedulaRif: string; category: string };
+    };
+    expect(json.document.category).toBe('Informe Médico');
+    expect(json.document.personName).toBe('Pedro Rojas Rangel');
+    expect(json.document.cedulaRif).toBe('V-13833845');
+  });
 });

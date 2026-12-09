@@ -65,11 +65,12 @@ app.post('/api/ocr/extract', async (c) => {
     if (
       (extracted.category === 'Factura / Recibo' ||
         extracted.category === 'Presupuesto / Cotización') &&
-      !extracted.bcvRateApplied &&
       extracted.date
     ) {
       const hist = await fetchBcvRateForDate(extracted.date);
-      extracted.bcvRateApplied = hist.rate;
+      if (hist.source === 'dolarapi-bcv-historical' || !extracted.bcvRateApplied) {
+        extracted.bcvRateApplied = hist.rate;
+      }
     }
 
     console.log(

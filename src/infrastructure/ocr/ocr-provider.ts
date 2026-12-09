@@ -9,31 +9,32 @@ import { convertUsdToBs, normalizeCedulaRif } from '../../core/venezuela-helpers
 
 const AiStructuredResponseSchema = z.object({
   category: DocumentCategorySchema.catch('Soporte General'),
-  personName: z.string().default(''),
-  cedulaRif: z.string().default(''),
-  birthDate: z.string().optional(),
-  date: z.string().default(''),
-  providerOrCenter: z.string().default(''),
-  diagnosisOrDetail: z.string().default(''),
-  rawOcrText: z.string().default(''),
-  printedBcvRate: z.number().positive().optional(),
-  currency: z.enum(['VES', 'USD']).catch('VES').optional(),
-  hasWetPaidStamp: z.boolean().optional(),
-  hasFiscalMachineNumber: z.boolean().optional(),
-  issuerRif: z.string().optional(),
-  invoiceNumber: z.string().optional(),
-  controlNumber: z.string().optional(),
-  hasFiscalAddress: z.boolean().optional(),
-  isDeliveryNoteOrNonFiscal: z.boolean().optional(),
+  personName: z.string().nullish().transform((v) => v ?? ''),
+  cedulaRif: z.string().nullish().transform((v) => v ?? ''),
+  birthDate: z.string().nullish().transform((v) => v ?? undefined),
+  date: z.string().nullish().transform((v) => v ?? ''),
+  providerOrCenter: z.string().nullish().transform((v) => v ?? ''),
+  diagnosisOrDetail: z.string().nullish().transform((v) => v ?? ''),
+  rawOcrText: z.string().nullish().transform((v) => v ?? ''),
+  printedBcvRate: z.number().positive().nullish().catch(undefined),
+  currency: z.enum(['VES', 'USD']).nullish().catch('VES'),
+  hasWetPaidStamp: z.boolean().nullish().catch(undefined),
+  hasFiscalMachineNumber: z.boolean().nullish().catch(undefined),
+  issuerRif: z.string().nullish().transform((v) => v ?? undefined),
+  invoiceNumber: z.string().nullish().transform((v) => v ?? undefined),
+  controlNumber: z.string().nullish().transform((v) => v ?? undefined),
+  hasFiscalAddress: z.boolean().nullish().catch(undefined),
+  isDeliveryNoteOrNonFiscal: z.boolean().nullish().catch(undefined),
   items: z
     .array(
       z.object({
-        concept: z.string(),
-        amount: z.number().nonnegative(),
-        currency: z.enum(['VES', 'USD']).catch('VES'),
+        concept: z.string().nullish().transform((v) => v ?? 'Concepto'),
+        amount: z.number().nonnegative().nullish().transform((v) => v ?? 0),
+        currency: z.enum(['VES', 'USD']).nullish().catch('VES'),
       }),
     )
-    .default([]),
+    .nullish()
+    .transform((v) => v ?? []),
 });
 
 const WORKERS_AI_TEXT_FAST_MODELS = [
@@ -252,6 +253,7 @@ Reglas de alta precisión:
 - Si el campo dice RIF/C.I. con 7 u 8 dígitos de una persona (ej. 13833845), usa V-13833845 (NO uses J- salvo que sea una empresa con 9 dígitos).
 - Si es Cédula de Identidad venezolana, combina NOMBRES + APELLIDOS en "personName" y pon el número con V- o E- en "cedulaRif".
 - Si es Resonancia Magnética (RMN), Rayos X (RX), Ecografía, Tomografía o Laboratorio, clasifícalo como "Análisis / Examen" (no "Informe Médico").
+- Si la factura tiene precios en Bolívares (ej. Precio Unit Bs., Total Bs.), pon "currency": "VES" en todos los items aunque muestre un subtotal referencial en USD. Solo usa "USD" si los precios unitarios de los items están únicamente en dólares.
 - Solo llena "items" si es una Factura, Recibo o Presupuesto con montos monetarios explícitos. Respeta los montos exactos impresos o manuscritos.`;
 
   const cleanBase64 = req.base64Data?.includes(',')
@@ -301,15 +303,19 @@ Reglas de alta precisión:
         if (!validated.success) continue;
 
         const v = validated.data;
-        const mappedItems = v.items.map((it, idx) => ({
-          id: `${crypto.randomUUID().slice(0, 8)}-${idx}`,
-          concept: it.concept,
-          amountBs:
-            it.currency === 'USD'
+        const mappedItems = v.items.map((it, idx) => {
+          // Guardia: si el ítem ya es un monto grande (> 20.000) marcado erróneamente como USD
+          // en una factura que también tiene Bolívares, tratarlo como VES para no multiplicarlo doble.
+          const treatAsUsd = it.currency === 'USD' && it.amount < 20_000;
+          return {
+            id: `${crypto.randomUUID().slice(0, 8)}-${idx}`,
+            concept: it.concept,
+            amountBs: treatAsUsd
               ? convertUsdToBs(it.amount, req.bcvRate)
               : Math.round(it.amount * 100) / 100,
-          included: true,
-        }));
+            included: true,
+          };
+        });
 
         const totalBs = mappedItems.reduce((acc, cur) => acc + cur.amountBs, 0);
         const finalRawText = supplementaryOcrText || v.rawOcrText.trim();
@@ -337,15 +343,15 @@ Reglas de alta precisión:
           ocrEngineUsed: `${modelName.split('/').pop()}`,
           items: mappedItems,
           totalBs: Math.round(totalBs * 100) / 100,
-          bcvRateApplied: v.printedBcvRate,
+          bcvRateApplied: v.printedBcvRate ?? undefined,
           currency: v.currency ?? 'VES',
-          hasWetPaidStamp: v.hasWetPaidStamp,
-          hasFiscalMachineNumber: v.hasFiscalMachineNumber,
+          hasWetPaidStamp: v.hasWetPaidStamp ?? undefined,
+          hasFiscalMachineNumber: v.hasFiscalMachineNumber ?? undefined,
           issuerRif: v.issuerRif?.trim() || undefined,
           invoiceNumber: v.invoiceNumber?.trim() || undefined,
           controlNumber: v.controlNumber?.trim() || undefined,
-          hasFiscalAddress: v.hasFiscalAddress,
-          isDeliveryNoteOrNonFiscal: v.isDeliveryNoteOrNonFiscal,
+          hasFiscalAddress: v.hasFiscalAddress ?? undefined,
+          isDeliveryNoteOrNonFiscal: v.isDeliveryNoteOrNonFiscal ?? undefined,
         };
       } catch {
         if (attempt === 0) {
