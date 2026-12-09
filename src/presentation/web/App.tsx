@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  CartaAvalTarget,
   CaseRecord,
   CaseStatus,
   DocumentCategory,
+  ExclusionItem,
   ExtractedDocument,
   InsuredRecord,
   OcrEngineMode,
@@ -10,6 +12,7 @@ import type {
 } from '../../shared/schemas';
 import { DEFAULT_TEMPLATES, type RamoTemplate } from '../../core/templates';
 import {
+  buildClientCommunications,
   buildWhatsappClientMessage,
   computeCaseTotals,
   consolidateBatchSummary,
@@ -161,6 +164,20 @@ export function App() {
   const [progressLabel, setProgressLabel] = useState<string>('');
   const [toastMessage, setToastMessage] = useState<string>('');
   const [quickInsurerInput, setQuickInsurerInput] = useState<string>('Seguros Mercantil');
+  const [commTemplate, setCommTemplate] = useState<'whatsapp' | 'email' | 'reconsideration'>(
+    'whatsapp',
+  );
+  const [showPolicyModal, setShowPolicyModal] = useState<boolean>(false);
+  const [policySeniority, setPolicySeniority] = useState<string>('');
+  const [policyPrevInsurer, setPolicyPrevInsurer] = useState<string>('');
+  const [policyEmissionRef, setPolicyEmissionRef] = useState<string>('');
+  const [policyIssuedRef, setPolicyIssuedRef] = useState<string>('');
+  const [policyExclusions, setPolicyExclusions] = useState<ExclusionItem[]>([]);
+  const [newExclCond, setNewExclCond] = useState<string>('');
+  const [newExclType, setNewExclType] = useState<'Permanente' | 'Temporal'>('Permanente');
+  const [newExclEndDate, setNewExclEndDate] = useState<string>('');
+  const [newCartaTarget, setNewCartaTarget] = useState<string>('');
+  const [newCartaAmount, setNewCartaAmount] = useState<string>('');
   const [deleteTarget, setDeleteTarget] = useState<
     | { type: 'case'; caseRecord: CaseRecord }
     | { type: 'document'; docIndex: number; doc: ExtractedDocument }
@@ -543,6 +560,8 @@ export function App() {
         titularCedula: activeCase.titularCedula,
         titularName: activeCase.titularName,
         preoperativeException: activeCase.preoperativeException,
+        caseType: activeCase.caseType ?? 'Reembolso',
+        exclusions: matchingInsured?.exclusions,
       })
     : [];
 
@@ -860,9 +879,42 @@ export function App() {
                           <option value="Automóvil">Automóvil</option>
                           <option value="Patrimonial / Pólizas">Patrimonial / Pólizas</option>
                         </select>
+                        <select
+                          value={activeCase.caseType ?? 'Reembolso'}
+                          onChange={(e) =>
+                            void updateActiveCase((c) => ({
+                              ...c,
+                              caseType: e.target.value as 'Reembolso' | 'Carta Aval',
+                            }))
+                          }
+                          className="bg-slate-100 border border-slate-300 rounded px-2 py-0.5 text-xs font-semibold text-slate-700"
+                          title="Tipo de trámite"
+                        >
+                          <option value="Reembolso">Reembolso</option>
+                          <option value="Carta Aval">Carta Aval</option>
+                        </select>
                         <span className="text-xs text-slate-500">
                           {matchingInsured ? '✓ En Cartera de Asegurados' : 'Lectura reciente'}
                         </span>
+                        {matchingInsured && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPolicySeniority(matchingInsured.seniority ?? '');
+                              setPolicyPrevInsurer(matchingInsured.previousInsurer ?? '');
+                              setPolicyEmissionRef(matchingInsured.emissionFormRef ?? '');
+                              setPolicyIssuedRef(matchingInsured.issuedPolicyRef ?? '');
+                              setPolicyExclusions(matchingInsured.exclusions ?? []);
+                              setShowPolicyModal(true);
+                            }}
+                            className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold hover:bg-indigo-100 cursor-pointer"
+                          >
+                            Póliza y Exclusiones
+                            {matchingInsured.exclusions?.length
+                              ? ` (${matchingInsured.exclusions.length})`
+                              : ''}
+                          </button>
+                        )}
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
@@ -970,7 +1022,7 @@ export function App() {
                           }))
                         }
                         placeholder="N° Ticket / Incidencia"
-                        className="w-36 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono"
+                        className="w-44 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono"
                       />
 
                       <input
@@ -1004,6 +1056,106 @@ export function App() {
                       </button>
                     </div>
                   </div>
+
+                  {/* CARTAS AVALES MÚLTIPLES (RF-17) */}
+                  {activeCase.caseType === 'Carta Aval' && (
+                    <div className="bg-indigo-50/70 border border-indigo-200 rounded-lg p-3 text-xs space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-indigo-950">
+                          Destinos de Carta Aval (Clínica / Casa Comercial de Insumos — RF-17)
+                        </span>
+                        <span className="text-[11px] text-indigo-700">
+                          {(activeCase.cartaAvalTargets ?? []).length} carta(s) registrada(s)
+                        </span>
+                      </div>
+                      {(activeCase.cartaAvalTargets ?? []).length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {(activeCase.cartaAvalTargets ?? []).map((target) => (
+                            <div
+                              key={target.id}
+                              className="flex items-center gap-2 bg-white border border-indigo-200 rounded px-2.5 py-1"
+                            >
+                              <span className="font-semibold text-slate-800">
+                                {target.targetName}
+                              </span>
+                              <span className="font-mono text-indigo-700">
+                                {formatBs(target.amountBs)}
+                              </span>
+                              <select
+                                value={target.status}
+                                onChange={(e) => {
+                                  const status = e.target.value;
+                                  void updateActiveCase((c) => ({
+                                    ...c,
+                                    cartaAvalTargets: (c.cartaAvalTargets ?? []).map((t) =>
+                                      t.id === target.id ? { ...t, status } : t,
+                                    ),
+                                  }));
+                                }}
+                                className="bg-slate-50 border border-slate-200 rounded px-1 py-0.5 text-[11px]"
+                              >
+                                <option value="Pendiente">Pendiente</option>
+                                <option value="Solicitada">Solicitada</option>
+                                <option value="Aprobada">Aprobada</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void updateActiveCase((c) => ({
+                                    ...c,
+                                    cartaAvalTargets: (c.cartaAvalTargets ?? []).filter(
+                                      (t) => t.id !== target.id,
+                                    ),
+                                  }))
+                                }
+                                className="text-red-500 hover:text-red-700 font-bold cursor-pointer"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={newCartaTarget}
+                          onChange={(e) => setNewCartaTarget(e.target.value)}
+                          placeholder="Ej. Clínica El Ávila / Insumos Médicos"
+                          className="flex-1 min-w-[200px] bg-white border border-indigo-200 rounded px-2 py-1"
+                        />
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={newCartaAmount}
+                          onChange={(e) => setNewCartaAmount(e.target.value)}
+                          placeholder="Monto Bs."
+                          className="w-32 bg-white border border-indigo-200 rounded px-2 py-1 font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!newCartaTarget.trim()) return;
+                            const nextTarget: CartaAvalTarget = {
+                              id: crypto.randomUUID().slice(0, 8),
+                              targetName: newCartaTarget.trim(),
+                              amountBs: Number.parseFloat(newCartaAmount) || 0,
+                              status: 'Pendiente',
+                            };
+                            void updateActiveCase((c) => ({
+                              ...c,
+                              cartaAvalTargets: [...(c.cartaAvalTargets ?? []), nextTarget],
+                            }));
+                            setNewCartaTarget('');
+                            setNewCartaAmount('');
+                          }}
+                          className="px-3 py-1 rounded bg-indigo-600 text-white font-semibold hover:bg-indigo-700 cursor-pointer"
+                        >
+                          + Agregar Carta Aval
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* 4 TARJETAS DE PARÁMETROS BÁSICOS */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
@@ -1739,6 +1891,73 @@ export function App() {
                                       />
                                       Nota de Entrega (No fiscal)
                                     </label>
+                                    <label className="inline-flex items-center gap-1 cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={selectedDoc.hasPaymentSupport !== false}
+                                        onChange={() =>
+                                          void updateActiveCase((c) => ({
+                                            ...c,
+                                            documents: c.documents.map((d, idx) =>
+                                              idx === selectedDocIdx
+                                                ? {
+                                                    ...d,
+                                                    hasPaymentSupport:
+                                                      d.hasPaymentSupport === false ? true : false,
+                                                  }
+                                                : d,
+                                            ),
+                                          }))
+                                        }
+                                      />
+                                      Soporte de Pago (RF-13)
+                                    </label>
+                                    {selectedDoc.category === 'Presupuesto / Cotización' && (
+                                      <label className="inline-flex items-center gap-1 cursor-pointer text-indigo-800">
+                                        <input
+                                          type="checkbox"
+                                          checked={selectedDoc.addressedToInsurer !== false}
+                                          onChange={() =>
+                                            void updateActiveCase((c) => ({
+                                              ...c,
+                                              documents: c.documents.map((d, idx) =>
+                                                idx === selectedDocIdx
+                                                  ? {
+                                                      ...d,
+                                                      addressedToInsurer:
+                                                        d.addressedToInsurer === false
+                                                          ? true
+                                                          : false,
+                                                    }
+                                                  : d,
+                                              ),
+                                            }))
+                                          }
+                                        />
+                                        Dirigido a aseguradora (RF-16)
+                                      </label>
+                                    )}
+                                    <label className="inline-flex items-center gap-1 cursor-pointer text-rose-800">
+                                      <input
+                                        type="checkbox"
+                                        checked={selectedDoc.isLegible === false}
+                                        onChange={() =>
+                                          void updateActiveCase((c) => ({
+                                            ...c,
+                                            documents: c.documents.map((d, idx) =>
+                                              idx === selectedDocIdx
+                                                ? {
+                                                    ...d,
+                                                    isLegible:
+                                                      d.isLegible === false ? true : false,
+                                                  }
+                                                : d,
+                                            ),
+                                          }))
+                                        }
+                                      />
+                                      Foto borrosa / ilegible (RF-06)
+                                    </label>
                                   </div>
                                 </div>
 
@@ -1827,7 +2046,12 @@ export function App() {
                                           className="w-28 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-right font-mono font-semibold"
                                         />
                                         <span className="w-16 text-right font-mono text-blue-700 shrink-0">
-                                          {formatUsd(convertBsToUsd(it.amountBs, bcvRate))}
+                                          {formatUsd(
+                                            convertBsToUsd(
+                                              it.amountBs,
+                                              selectedDoc.bcvRateApplied || bcvRate,
+                                            ),
+                                          )}
                                         </span>
                                         <button
                                           type="button"
@@ -2018,27 +2242,62 @@ export function App() {
                           Descargar PDF ({pdfMode === 'all' ? 'Completo' : 'Solo Médicos'})
                         </button>
                       </div>
-                      <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2">
-                        <div className="flex justify-between items-center">
-                          <span className="font-bold">Mensaje listo para WhatsApp:</span>
-                          <button
-                            type="button"
-                            onClick={handleCopyWhatsapp}
-                            className="px-2 py-0.5 rounded bg-blue-600 text-white font-semibold cursor-pointer"
-                          >
-                            Copiar
-                          </button>
-                        </div>
-                        <textarea
-                          readOnly
-                          rows={4}
-                          value={buildWhatsappClientMessage(
-                            { ...activeCase, bcvRate },
-                            templates,
-                          )}
-                          className="w-full bg-white border border-slate-300 rounded p-2 text-xs"
-                        />
-                      </div>
+                      {(() => {
+                        const comms = buildClientCommunications(
+                          { ...activeCase, bcvRate },
+                          templates,
+                        );
+                        const currentText =
+                          commTemplate === 'whatsapp'
+                            ? comms.whatsapp
+                            : commTemplate === 'email'
+                              ? `Asunto: ${comms.emailSubject}\n\n${comms.emailBody}`
+                              : comms.reconsiderationLetter;
+                        return (
+                          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2">
+                            <div className="flex flex-wrap justify-between items-center gap-2">
+                              <div className="flex flex-wrap gap-1">
+                                {(
+                                  [
+                                    ['whatsapp', 'WhatsApp'],
+                                    ['email', 'Correo Aseguradora'],
+                                    ['reconsideration', 'Carta Reconsideración'],
+                                  ] as const
+                                ).map(([key, label]) => (
+                                  <button
+                                    key={key}
+                                    type="button"
+                                    onClick={() => setCommTemplate(key)}
+                                    className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
+                                      commTemplate === key
+                                        ? 'bg-slate-800 text-white'
+                                        : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(currentText);
+                                  notify('Texto copiado al portapapeles.');
+                                }}
+                                className="px-2.5 py-0.5 rounded bg-blue-600 text-white font-semibold cursor-pointer"
+                              >
+                                Copiar
+                              </button>
+                            </div>
+                            <textarea
+                              readOnly
+                              rows={8}
+                              value={currentText}
+                              className="w-full bg-white border border-slate-300 rounded p-2 text-xs font-sans"
+                            />
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
@@ -2213,6 +2472,211 @@ export function App() {
                 className="px-3.5 py-1.5 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700 cursor-pointer"
               >
                 Sí, Eliminar Definitivamente
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PÓLIZA, ANTIGÜEDAD Y EXCLUSIONES (RF-01 A RF-04) */}
+      {showPolicyModal && matchingInsured && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-xl w-full p-5 space-y-3 text-xs max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center">
+              <h3 className="text-sm font-bold text-slate-900">
+                Póliza, Antigüedad y Exclusiones — {matchingInsured.fullName}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowPolicyModal(false)}
+                className="font-bold text-slate-500 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">
+                  Antigüedad en Póliza (RF-02)
+                </label>
+                <input
+                  type="text"
+                  value={policySeniority}
+                  onChange={(e) => setPolicySeniority(e.target.value)}
+                  placeholder="Ej. Desde 2021 / 4 años"
+                  className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">
+                  Procedencia de otra Cía. (RF-02)
+                </label>
+                <input
+                  type="text"
+                  value={policyPrevInsurer}
+                  onChange={(e) => setPolicyPrevInsurer(e.target.value)}
+                  placeholder="Ej. Seguros Caracas (con continuidad)"
+                  className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">
+                  Ref. Planilla de Emisión (RF-01)
+                </label>
+                <input
+                  type="text"
+                  value={policyEmissionRef}
+                  onChange={(e) => setPolicyEmissionRef(e.target.value)}
+                  placeholder="Ej. Planilla #EM-2026-01"
+                  className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">
+                  N° Póliza Emitida (RF-01)
+                </label>
+                <input
+                  type="text"
+                  value={policyIssuedRef}
+                  onChange={(e) => setPolicyIssuedRef(e.target.value)}
+                  placeholder="Ej. POL-HCM-88412"
+                  className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5"
+                />
+              </div>
+            </div>
+
+            <div className="border-t border-slate-200 pt-3 space-y-2">
+              <div className="font-bold text-slate-800">
+                Exclusiones Declaradas (Permanentes o Temporales — RF-03 / RF-04)
+              </div>
+              {policyExclusions.length === 0 ? (
+                <p className="text-slate-400 italic">Sin exclusiones registradas.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {policyExclusions.map((ex) => (
+                    <div
+                      key={ex.id}
+                      className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5"
+                    >
+                      <span>
+                        <strong>{ex.condition}</strong> · {ex.type}
+                        {ex.endDate ? ` (hasta ${ex.endDate})` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPolicyExclusions((prev) => prev.filter((item) => item.id !== ex.id))
+                        }
+                        className="text-red-600 font-bold cursor-pointer"
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <input
+                  type="text"
+                  value={newExclCond}
+                  onChange={(e) => setNewExclCond(e.target.value)}
+                  placeholder="Condición (ej. Rodilla / Hernia)"
+                  className="flex-1 min-w-[160px] bg-slate-50 border border-slate-300 rounded px-2 py-1"
+                />
+                <select
+                  value={newExclType}
+                  onChange={(e) =>
+                    setNewExclType(e.target.value as 'Permanente' | 'Temporal')
+                  }
+                  className="bg-slate-50 border border-slate-300 rounded px-2 py-1 font-semibold"
+                >
+                  <option value="Permanente">Permanente</option>
+                  <option value="Temporal">Temporal</option>
+                </select>
+                {newExclType === 'Temporal' && (
+                  <input
+                    type="text"
+                    value={newExclEndDate}
+                    onChange={(e) => setNewExclEndDate(e.target.value)}
+                    placeholder="DD/MM/YYYY"
+                    className="w-28 bg-slate-50 border border-slate-300 rounded px-2 py-1 font-mono"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newExclCond.trim()) return;
+                    setPolicyExclusions((prev) => [
+                      ...prev,
+                      {
+                        id: crypto.randomUUID().slice(0, 8),
+                        condition: newExclCond.trim(),
+                        type: newExclType,
+                        endDate:
+                          newExclType === 'Temporal' && newExclEndDate.trim()
+                            ? newExclEndDate.trim()
+                            : undefined,
+                      },
+                    ]);
+                    setNewExclCond('');
+                    setNewExclEndDate('');
+                  }}
+                  className="px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold hover:bg-indigo-700 cursor-pointer"
+                >
+                  + Agregar
+                </button>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setShowPolicyModal(false)}
+                className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void (async () => {
+                    const updatedFields: Partial<InsuredRecord> = {
+                      seniority: policySeniority.trim() || undefined,
+                      previousInsurer: policyPrevInsurer.trim() || undefined,
+                      emissionFormRef: policyEmissionRef.trim() || undefined,
+                      issuedPolicyRef: policyIssuedRef.trim() || undefined,
+                      exclusions: policyExclusions,
+                    };
+                    if (supabaseStatus.schemaReady) {
+                      const saved = await registerOrUpdateInsured({
+                        cedulaRif: matchingInsured.cedulaRif,
+                        fullName: matchingInsured.fullName,
+                        birthDate: matchingInsured.birthDate,
+                        defaultInsurer: matchingInsured.defaultInsurer,
+                        primaryRamo: matchingInsured.primaryRamo,
+                        ...updatedFields,
+                      });
+                      if (saved) {
+                        setInsuredList((prev) =>
+                          prev.map((i) => (i.cedulaRif === saved.cedulaRif ? saved : i)),
+                        );
+                      }
+                    } else {
+                      setInsuredList((prev) =>
+                        prev.map((i) =>
+                          i.cedulaRif === matchingInsured.cedulaRif
+                            ? { ...i, ...updatedFields }
+                            : i,
+                        ),
+                      );
+                    }
+                    setShowPolicyModal(false);
+                    notify('Datos de póliza, antigüedad y exclusiones actualizados.');
+                  })();
+                }}
+                className="px-4 py-1.5 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-700 cursor-pointer"
+              >
+                Guardar Ficha
               </button>
             </div>
           </div>

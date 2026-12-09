@@ -25,6 +25,10 @@ const AiStructuredResponseSchema = z.object({
   controlNumber: z.string().nullish().transform((v) => v ?? undefined),
   hasFiscalAddress: z.boolean().nullish().catch(undefined),
   isDeliveryNoteOrNonFiscal: z.boolean().nullish().catch(undefined),
+  isLegible: z.boolean().nullish().catch(undefined),
+  legibilityNote: z.string().nullish().transform((v) => v ?? undefined),
+  addressedToInsurer: z.boolean().nullish().catch(undefined),
+  hasPaymentSupport: z.boolean().nullish().catch(undefined),
   items: z
     .array(
       z.object({
@@ -79,6 +83,30 @@ function refineDocumentCategory(
   }
 
   if (
+    aiCategory !== 'Factura / Recibo' &&
+    aiCategory !== 'Presupuesto / Cotización' &&
+    (sample.includes('resonancia') ||
+      sample.includes('rmn') ||
+      sample.includes('estudio radiologico') ||
+      sample.includes('estudio radiológico') ||
+      sample.includes('calcaneo') ||
+      sample.includes('calcáneo') ||
+      sample.includes('tobillo') ||
+      sample.includes('grupo oseo') ||
+      sample.includes('grupo óseo') ||
+      sample.includes('rayos x') ||
+      sample.includes('ecografia') ||
+      sample.includes('ecografía') ||
+      sample.includes('tomografia') ||
+      sample.includes('tomografía') ||
+      sample.includes('laboratorio cl') ||
+      sample.includes('hematologia') ||
+      sample.includes('hematología'))
+  ) {
+    return 'Análisis / Examen';
+  }
+
+  if (
     sample.includes('informe medico') ||
     sample.includes('informe médico') ||
     sample.includes('impresion diagnostica') ||
@@ -87,22 +115,6 @@ function refineDocumentCategory(
     sample.includes('conducta médica')
   ) {
     return 'Informe Médico';
-  }
-
-  if (
-    aiCategory !== 'Factura / Recibo' &&
-    aiCategory !== 'Presupuesto / Cotización' &&
-    (sample.includes('resonancia') ||
-      sample.includes('estudio radiologico') ||
-      sample.includes('estudio radiológico') ||
-      sample.includes('calcaneo') ||
-      sample.includes('calcáneo') ||
-      sample.includes('grupo oseo') ||
-      sample.includes('laboratorio cl') ||
-      sample.includes('hematologia') ||
-      sample.includes('hematología'))
-  ) {
-    return 'Análisis / Examen';
   }
 
   return aiCategory;
@@ -244,6 +256,10 @@ Lee cuidadosamente la imagen y/o el texto adjunto y responde ÚNICAMENTE con un 
   "controlNumber": "00-00016622",
   "hasFiscalAddress": true,
   "isDeliveryNoteOrNonFiscal": false,
+  "isLegible": true,
+  "legibilityNote": "Opcional: motivo si está borroso, cortado o ilegible",
+  "addressedToInsurer": true,
+  "hasPaymentSupport": false,
   "items": [
     { "concept": "Concepto o medicamento cobrado", "amount": 1250.50, "currency": "VES" | "USD" }
   ]
@@ -254,7 +270,10 @@ Reglas de alta precisión:
 - Si es Cédula de Identidad venezolana, combina NOMBRES + APELLIDOS en "personName" y pon el número con V- o E- en "cedulaRif".
 - Si es Resonancia Magnética (RMN), Rayos X (RX), Ecografía, Tomografía o Laboratorio, clasifícalo como "Análisis / Examen" (no "Informe Médico").
 - Si la factura tiene precios en Bolívares (ej. Precio Unit Bs., Total Bs.), pon "currency": "VES" en todos los items aunque muestre un subtotal referencial en USD. Solo usa "USD" si los precios unitarios de los items están únicamente en dólares.
-- Solo llena "items" si es una Factura, Recibo o Presupuesto con montos monetarios explícitos. Respeta los montos exactos impresos o manuscritos.`;
+- Solo llena "items" si es una Factura, Recibo o Presupuesto con montos monetarios explícitos. Respeta los montos exactos impresos o manuscritos.
+- Si la foto está borrosa, cortada, oscura o con texto imposible de leer, marca "isLegible": false y explica brevemente en "legibilityNote".
+- Si es un Presupuesto / Cotización, marca "addressedToInsurer": true solo si está dirigido explícitamente a la compañía de seguros (ej. Seguros Mercantil, Caracas, Pirámide, etc.).
+- Si es una Factura / Recibo y además se ve soporte de pago (voucher de punto de venta, transferencia, o billetes USD adjuntos), marca "hasPaymentSupport": true.`;
 
   const cleanBase64 = req.base64Data?.includes(',')
     ? req.base64Data.split(',')[1] ?? ''
@@ -352,6 +371,10 @@ Reglas de alta precisión:
           controlNumber: v.controlNumber?.trim() || undefined,
           hasFiscalAddress: v.hasFiscalAddress ?? undefined,
           isDeliveryNoteOrNonFiscal: v.isDeliveryNoteOrNonFiscal ?? undefined,
+          isLegible: v.isLegible ?? undefined,
+          legibilityNote: v.legibilityNote?.trim() || undefined,
+          addressedToInsurer: v.addressedToInsurer ?? undefined,
+          hasPaymentSupport: v.hasPaymentSupport ?? undefined,
         };
       } catch {
         if (attempt === 0) {

@@ -2,6 +2,7 @@ import type {
   CaseRecord,
   CrossCheckAlert,
   DocumentCategory,
+  ExclusionItem,
   ExtractedDocument,
   RamoType,
 } from '../shared/schemas';
@@ -323,6 +324,8 @@ export function evaluateCrossChecks(
     titularName?: string;
     preoperativeException?: boolean;
     referenceDate?: Date;
+    caseType?: 'Reembolso' | 'Carta Aval';
+    exclusions?: ExclusionItem[];
   },
 ): CrossCheckAlert[] {
   const alerts: CrossCheckAlert[] = [];
@@ -498,6 +501,110 @@ export function evaluateCrossChecks(
     }
   }
 
+  // 5b. Legibilidad documental (RF-06), Soporte de pago (RF-13), Coherencia consulta vs informe (RF-11)
+  const illegibleDocs = docs.filter((d) => d.isLegible === false);
+  if (illegibleDocs.length > 0) {
+    alerts.push({
+      type: 'warning',
+      title: `Documento(s) con baja legibilidad (${illegibleDocs.length} — RF-06)`,
+      detail: illegibleDocs
+        .map((d) => (d.legibilityNote ? `${d.filename}: ${d.legibilityNote}` : d.filename))
+        .join(' · '),
+    });
+  }
+
+  const missingPayDocs = docs.filter(
+    (d) => d.category === 'Factura / Recibo' && d.hasPaymentSupport === false,
+  );
+  if (missingPayDocs.length > 0) {
+    alerts.push({
+      type: 'info',
+      title: `Verificar soporte de pago (voucher/transferencia — RF-13)`,
+      detail: `Revisa si se adjuntó comprobante de pago o billetes USD para: ${missingPayDocs.map((d) => d.filename).join(', ')}.`,
+    });
+  }
+
+  const reportDates = new Set(
+    docs
+      .filter((d) => d.category === 'Informe Médico' && d.date.trim())
+      .map((d) => d.date.trim()),
+  );
+  if (reportDates.size > 0) {
+    const mismatchedConsults = docs.filter((d) => {
+      if (d.category !== 'Factura / Recibo' || !d.date.trim()) return false;
+      const text = `${d.diagnosisOrDetail} ${d.items.map((i) => i.concept).join(' ')} ${d.rawOcrText}`.toLowerCase();
+      return text.includes('consulta') && !reportDates.has(d.date.trim());
+    });
+    if (mismatchedConsults.length > 0) {
+      alerts.push({
+        type: 'warning',
+        title: 'Fecha de factura de consulta difiere del Informe Médico (RF-11)',
+        detail: `Informe(s): ${Array.from(reportDates).join(', ')} vs. Factura(s): ${mismatchedConsults.map((d) => `${d.filename} (${d.date})`).join(', ')}.`,
+      });
+    }
+  }
+
+  // 5c. Exclusiones de póliza (RF-04)
+  if (assignedIdentities?.exclusions && assignedIdentities.exclusions.length > 0) {
+    const caseClinicalText = `${medicalGuidanceText} ${docs.map((d) => d.diagnosisOrDetail).join(' ')}`.toLowerCase();
+    for (const excl of assignedIdentities.exclusions) {
+      const condLower = excl.condition.trim().toLowerCase();
+      if (!condLower) continue;
+      const matchesCase = caseClinicalText.includes(condLower);
+      const isTemporalExpired =
+        excl.type === 'Temporal' &&
+        Boolean(excl.endDate?.trim()) &&
+        (getDaysSinceDocumentDate(excl.endDate ?? '', refDate) ?? -1) > 0;
+
+      if (isTemporalExpired) {
+        alerts.push({
+          type: 'success',
+          title: `Exclusión temporal vencida: ${excl.condition} (RF-04)`,
+          detail: `Venció el ${excl.endDate}. Ya puede tramitarse cobertura sin restricción por esta condición.`,
+        });
+      } else if (matchesCase || excl.type === 'Permanente') {
+        alerts.push({
+          type: 'warning',
+          title: `Exclusión ${excl.type.toLowerCase()} registrada: ${excl.condition} (RF-04)`,
+          detail:
+            excl.type === 'Temporal' && excl.endDate
+              ? `Vigente hasta ${excl.endDate}. Verifica si el diagnóstico actual guarda relación antes de someter.`
+              : 'Verifica si el diagnóstico o procedimiento actual está cubierto o excluido en la póliza.',
+        });
+      }
+    }
+  }
+
+  // 5d. Validaciones específicas de Carta Aval (RF-15, RF-16)
+  if (assignedIdentities?.caseType === 'Carta Aval') {
+    const budgets = docs.filter((d) => d.category === 'Presupuesto / Cotización');
+    if (budgets.length === 0) {
+      alerts.push({
+        type: 'warning',
+        title: 'Falta Presupuesto / Cotización para Carta Aval (RF-15)',
+        detail: 'Las Cartas Avales requieren presupuesto vigente en Bolívares emitido dentro de los últimos 7 días.',
+      });
+    } else {
+      for (const b of budgets) {
+        const ageDays = b.date ? getDaysSinceDocumentDate(b.date, refDate) : null;
+        if (ageDays !== null && ageDays > 7) {
+          alerts.push({
+            type: 'warning',
+            title: `Presupuesto vencido para Carta Aval (${ageDays} días > 7 días — RF-15)`,
+            detail: `${b.filename} supera la vigencia estándar de 7 días. Solicita actualización de presupuesto en Bs.`,
+          });
+        }
+        if (b.addressedToInsurer === false) {
+          alerts.push({
+            type: 'warning',
+            title: `Presupuesto no dirigido a la aseguradora (${b.filename} — RF-16)`,
+            detail: 'Para Carta Aval, el presupuesto debe indicar explícitamente el nombre de la compañía de seguros.',
+          });
+        }
+      }
+    }
+  }
+
   // 6. Estado del checklist
   const { missing, required } = getMissingRequiredDocs(docs, ramo, templates);
   if (missing.length === 0) {
@@ -541,6 +648,75 @@ export function buildWhatsappClientMessage(
       ? ` por un monto reconocido de ${formatUsd(totals.totalUsd)} (${formatBs(totals.totalBs)})`
       : '';
   return `Hola ${firstName}, recibimos y validamos completos tus recaudos de ${caseRecord.ramo}${amountPart}. Tu expediente ya está listo para tramitarse ante ${caseRecord.insurer}.`;
+}
+
+export interface ClientCommunications {
+  whatsapp: string;
+  emailSubject: string;
+  emailBody: string;
+  reconsiderationLetter: string;
+}
+
+export function buildClientCommunications(
+  caseRecord: Pick<
+    CaseRecord,
+    | 'patientName'
+    | 'cedulaRif'
+    | 'ramo'
+    | 'insurer'
+    | 'eventDate'
+    | 'diagnosisOrReason'
+    | 'bcvRate'
+    | 'ticketNumber'
+    | 'caseType'
+    | 'documents'
+  >,
+  templates?: RamoTemplate[],
+): ClientCommunications {
+  const whatsapp = buildWhatsappClientMessage(caseRecord, templates);
+  const totals = computeCaseTotals(caseRecord.documents, caseRecord.bcvRate);
+  const { missing } = getMissingRequiredDocs(caseRecord.documents, caseRecord.ramo, templates);
+  const tramite = caseRecord.caseType ?? 'Reembolso';
+  const ticketRef = caseRecord.ticketNumber ? ` (Ticket ${caseRecord.ticketNumber})` : '';
+
+  const emailSubject = `${tramite} ${caseRecord.ramo} — ${caseRecord.patientName} (${caseRecord.cedulaRif || 'S/C'})${ticketRef}`;
+  const docList = caseRecord.documents.map((d) => `- ${d.category}: ${d.filename}${d.date ? ` (${d.date})` : ''}`).join('\n');
+
+  const emailBody = [
+    `Estimados ${caseRecord.insurer},`,
+    '',
+    `Por medio del presente remitimos expediente de ${tramite} (${caseRecord.ramo}) correspondiente al asegurado(a) ${caseRecord.patientName}, C.I. ${caseRecord.cedulaRif || 'Por confirmar'}, fecha del evento ${caseRecord.eventDate || 'Por confirmar'}${ticketRef}.`,
+    caseRecord.diagnosisOrReason ? `Diagnóstico / Motivo: ${caseRecord.diagnosisOrReason}.` : '',
+    totals.totalBs > 0 ? `Monto total reclamado: ${formatBs(totals.totalBs)} (Ref. ${formatUsd(totals.totalUsd)}).` : '',
+    '',
+    'Recaudos adjuntos:',
+    docList || '- Sin documentos adjuntos',
+    missing.length > 0 ? `\nNota: Pendiente por consignar: ${missing.join(', ')}.` : '',
+    '',
+    'Atentamente,\nCorredor de Seguros',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const reconsiderationLetter = [
+    `Señores ${caseRecord.insurer}`,
+    `Departamento de Reclamos / Indemnizaciones`,
+    `Asunto: Solicitud de Reconsideración — ${caseRecord.patientName} (${caseRecord.cedulaRif || 'S/C'})${ticketRef}`,
+    '',
+    `Estimados señores:`,
+    '',
+    `Nos dirigimos a ustedes en representación del asegurado(a) ${caseRecord.patientName}, titular de la C.I. ${caseRecord.cedulaRif || 'Por confirmar'}, a fin de solicitar formalmente la reconsideración del expediente de ${tramite} (${caseRecord.ramo}) de fecha ${caseRecord.eventDate || 'Por confirmar'}${totals.totalBs > 0 ? ` por un monto de ${formatBs(totals.totalBs)} (${formatUsd(totals.totalUsd)})` : ''}.`,
+    '',
+    `Fundamentamos esta solicitud en el diagnóstico médico "${caseRecord.diagnosisOrReason || 'según informe médico adjunto'}" y en los recaudos clínicos y fiscales que acompañan la presente comunicación:`,
+    docList || '- Soportes clínicos y facturas adjuntas',
+    '',
+    'Agradecemos su pronta revisión y respuesta favorable.',
+    '',
+    'Atentamente,',
+    'Departamento de Atención al Asegurado / Corredor de Seguros',
+  ].join('\n');
+
+  return { whatsapp, emailSubject, emailBody, reconsiderationLetter };
 }
 
 /**

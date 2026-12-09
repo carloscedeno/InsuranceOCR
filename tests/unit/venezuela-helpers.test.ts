@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildClientCommunications,
   buildWhatsappClientMessage,
   computeCaseTotals,
   consolidateBatchSummary,
@@ -359,5 +360,84 @@ describe('venezuela-helpers y parser-fallback (Core puro)', () => {
     expect(
       alertsSeniat.some((a) => a.type === 'warning' && a.detail.includes('sello húmedo')),
     ).toBe(true);
+  });
+
+  it('valida exclusiones (RF-04), Carta Aval <= 7 días (RF-15/16), legibilidad (RF-06) y coherencia de consulta (RF-11)', () => {
+    const refDate = new Date(2026, 11, 9); // 09/12/2026
+
+    const informe = buildStructuredDocFromRawOcr({
+      id: 'inf1',
+      filename: 'informe.jpg',
+      mimeType: 'image/jpeg',
+      rawText: 'Informe Médico\nFecha: 01/12/2026\nDiagnóstico: Lesión de rodilla derecha',
+      bcvRate: 935,
+      engineUsed: 'llama-4-scout',
+    });
+    informe.category = 'Informe Médico';
+    informe.date = '01/12/2026';
+    informe.diagnosisOrDetail = 'Lesión de rodilla derecha';
+
+    const facturaConsulta = buildStructuredDocFromRawOcr({
+      id: 'facC1',
+      filename: 'consulta.jpg',
+      mimeType: 'image/jpeg',
+      rawText: 'Factura Consulta Traumatología Total Bs. 4500',
+      bcvRate: 935,
+      engineUsed: 'llama-4-scout',
+    });
+    facturaConsulta.category = 'Factura / Recibo';
+    facturaConsulta.date = '05/12/2026';
+    facturaConsulta.diagnosisOrDetail = 'Consulta médica';
+    facturaConsulta.isLegible = false;
+    facturaConsulta.legibilityNote = 'Imagen borrosa en el monto';
+
+    const presupuesto = buildStructuredDocFromRawOcr({
+      id: 'pres1',
+      filename: 'presupuesto_clinica.pdf',
+      mimeType: 'application/pdf',
+      rawText: 'Presupuesto quirúrgico Bs. 120000',
+      bcvRate: 935,
+      engineUsed: 'llama-4-scout',
+    });
+    presupuesto.category = 'Presupuesto / Cotización';
+    presupuesto.date = '25/11/2026'; // 14 días (> 7 días)
+    presupuesto.addressedToInsurer = false;
+
+    const alerts = evaluateCrossChecks(
+      [informe, facturaConsulta, presupuesto],
+      'Salud / HCM',
+      undefined,
+      {
+        referenceDate: refDate,
+        caseType: 'Carta Aval',
+        exclusions: [
+          { id: 'ex1', condition: 'Rodilla', type: 'Permanente' },
+          { id: 'ex2', condition: 'Amigdalitis', type: 'Temporal', endDate: '01/11/2026' },
+        ],
+      },
+    );
+
+    expect(alerts.some((a) => a.type === 'warning' && a.title.includes('Exclusión permanente'))).toBe(true);
+    expect(alerts.some((a) => a.type === 'success' && a.title.includes('Exclusión temporal vencida'))).toBe(true);
+    expect(alerts.some((a) => a.type === 'warning' && a.title.includes('baja legibilidad'))).toBe(true);
+    expect(alerts.some((a) => a.type === 'warning' && a.title.includes('difiere del Informe Médico'))).toBe(true);
+    expect(alerts.some((a) => a.type === 'warning' && a.title.includes('Presupuesto vencido'))).toBe(true);
+    expect(alerts.some((a) => a.type === 'warning' && a.title.includes('no dirigido a la aseguradora'))).toBe(true);
+
+    const comms = buildClientCommunications({
+      patientName: 'Pedro Rojas',
+      cedulaRif: 'V-13833845',
+      ramo: 'Salud / HCM',
+      insurer: 'Seguros Mercantil',
+      eventDate: '01/12/2026',
+      diagnosisOrReason: 'Lesión de rodilla',
+      bcvRate: 935,
+      ticketNumber: 'TK-99',
+      caseType: 'Carta Aval',
+      documents: [informe, presupuesto],
+    });
+    expect(comms.emailSubject).toContain('Carta Aval');
+    expect(comms.emailSubject).toContain('TK-99');
+    expect(comms.reconsiderationLetter).toContain('Reconsideración');
   });
 });

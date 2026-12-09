@@ -12,6 +12,11 @@ create table if not exists public.asegurados (
   fecha_nacimiento text,
   aseguradora_habitual text default 'Por asignar',
   ramo_principal text default 'Salud / HCM',
+  antiguedad text,
+  procedencia_otra_cia text,
+  planilla_emision_ref text,
+  poliza_emitida_ref text,
+  exclusiones_json jsonb default '[]'::jsonb,
   notas text,
   created_at timestamptz not null default now()
 );
@@ -33,6 +38,8 @@ create table if not exists public.casos (
   estatus text not null default 'En Revisión',
   ticket_number text,
   excepcion_preoperatoria boolean not null default false,
+  tipo_tramite text default 'Reembolso',
+  cartas_avales_json jsonb default '[]'::jsonb,
   created_at timestamptz not null default now()
 );
 

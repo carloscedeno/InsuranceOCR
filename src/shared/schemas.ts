@@ -75,6 +75,9 @@ export const ExtractedDocumentSchema = z.object({
   controlNumber: z.string().optional(),
   hasFiscalAddress: z.boolean().optional(),
   isDeliveryNoteOrNonFiscal: z.boolean().optional(),
+  isLegible: z.boolean().optional(),
+  legibilityNote: z.string().optional(),
+  addressedToInsurer: z.boolean().optional(),
 });
 export type ExtractedDocument = z.infer<typeof ExtractedDocumentSchema>;
 
@@ -85,6 +88,22 @@ export const CrossCheckAlertSchema = z.object({
 });
 export type CrossCheckAlert = z.infer<typeof CrossCheckAlertSchema>;
 
+export const ExclusionItemSchema = z.object({
+  id: z.string(),
+  condition: z.string().min(1),
+  type: z.enum(['Permanente', 'Temporal']).default('Temporal'),
+  endDate: z.string().optional(),
+});
+export type ExclusionItem = z.infer<typeof ExclusionItemSchema>;
+
+export const CartaAvalTargetSchema = z.object({
+  id: z.string(),
+  targetName: z.string().min(1),
+  amountBs: z.number().nonnegative().default(0),
+  status: z.string().default('Pendiente'),
+});
+export type CartaAvalTarget = z.infer<typeof CartaAvalTargetSchema>;
+
 export const InsuredRecordSchema = z.object({
   id: z.string(),
   cedulaRif: z.string().min(3),
@@ -92,6 +111,11 @@ export const InsuredRecordSchema = z.object({
   birthDate: z.string().optional(),
   defaultInsurer: z.string().default('Por asignar'),
   primaryRamo: RamoSchema.default('Salud / HCM'),
+  seniority: z.string().optional(),
+  previousInsurer: z.string().optional(),
+  emissionFormRef: z.string().optional(),
+  issuedPolicyRef: z.string().optional(),
+  exclusions: z.array(ExclusionItemSchema).default([]).optional(),
   createdAt: z.string().optional(),
 });
 export type InsuredRecord = z.infer<typeof InsuredRecordSchema>;
@@ -112,6 +136,8 @@ export const CaseRecordSchema = z.object({
   status: CaseStatusSchema,
   ticketNumber: z.string().optional(),
   preoperativeException: z.boolean().default(false).optional(),
+  caseType: z.enum(['Reembolso', 'Carta Aval']).default('Reembolso').optional(),
+  cartaAvalTargets: z.array(CartaAvalTargetSchema).default([]).optional(),
   documents: z.array(ExtractedDocumentSchema),
   createdAt: z.string().optional(),
 });
