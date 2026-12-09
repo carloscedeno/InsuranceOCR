@@ -20,6 +20,11 @@ const AiStructuredResponseSchema = z.object({
   currency: z.enum(['VES', 'USD']).catch('VES').optional(),
   hasWetPaidStamp: z.boolean().optional(),
   hasFiscalMachineNumber: z.boolean().optional(),
+  issuerRif: z.string().optional(),
+  invoiceNumber: z.string().optional(),
+  controlNumber: z.string().optional(),
+  hasFiscalAddress: z.boolean().optional(),
+  isDeliveryNoteOrNonFiscal: z.boolean().optional(),
   items: z
     .array(
       z.object({
@@ -233,6 +238,11 @@ Lee cuidadosamente la imagen y/o el texto adjunto y responde ÚNICAMENTE con un 
   "currency": "VES" | "USD",
   "hasWetPaidStamp": true,
   "hasFiscalMachineNumber": true,
+  "issuerRif": "J-29823705-8",
+  "invoiceNumber": "0000282736",
+  "controlNumber": "00-00016622",
+  "hasFiscalAddress": true,
+  "isDeliveryNoteOrNonFiscal": false,
   "items": [
     { "concept": "Concepto o medicamento cobrado", "amount": 1250.50, "currency": "VES" | "USD" }
   ]
@@ -331,6 +341,11 @@ Reglas de alta precisión:
           currency: v.currency ?? 'VES',
           hasWetPaidStamp: v.hasWetPaidStamp,
           hasFiscalMachineNumber: v.hasFiscalMachineNumber,
+          issuerRif: v.issuerRif?.trim() || undefined,
+          invoiceNumber: v.invoiceNumber?.trim() || undefined,
+          controlNumber: v.controlNumber?.trim() || undefined,
+          hasFiscalAddress: v.hasFiscalAddress,
+          isDeliveryNoteOrNonFiscal: v.isDeliveryNoteOrNonFiscal,
         };
       } catch {
         if (attempt === 0) {

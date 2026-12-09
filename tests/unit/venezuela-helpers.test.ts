@@ -321,4 +321,43 @@ describe('venezuela-helpers y parser-fallback (Core puro)', () => {
     expect(withEx.some((a) => a.type === 'warning' && a.title.includes('30 días'))).toBe(false);
     expect(withEx.some((a) => a.type === 'info' && a.title.includes('preoperatoria'))).toBe(true);
   });
+
+  it('detecta Nota de Entrega o falta de requisitos fiscales SENIAT sin bloquear (RF-10)', () => {
+    const notaEntrega = buildStructuredDocFromRawOcr({
+      id: 'ne1',
+      filename: 'nota_entrega.jpg',
+      mimeType: 'image/jpeg',
+      rawText: 'Factura / Nota de Entrega Total Bs. 1500',
+      bcvRate: 937,
+      engineUsed: 'llama-4-scout',
+    });
+    notaEntrega.category = 'Factura / Recibo';
+    notaEntrega.isDeliveryNoteOrNonFiscal = true;
+
+    const alertsNota = evaluateCrossChecks([notaEntrega], 'Salud / HCM');
+    expect(
+      alertsNota.some((a) => a.type === 'warning' && a.title.includes('Nota de Entrega')),
+    ).toBe(true);
+
+    const sinControl = buildStructuredDocFromRawOcr({
+      id: 'sc1',
+      filename: 'clinica.jpg',
+      mimeType: 'image/jpeg',
+      rawText: 'Factura Clinica Total Bs. 5000',
+      bcvRate: 937,
+      engineUsed: 'llama-4-scout',
+    });
+    sinControl.category = 'Factura / Recibo';
+    sinControl.issuerRif = '';
+    sinControl.controlNumber = '';
+    sinControl.hasWetPaidStamp = false;
+
+    const alertsSeniat = evaluateCrossChecks([sinControl], 'Salud / HCM');
+    expect(
+      alertsSeniat.some((a) => a.type === 'warning' && a.detail.includes('RIF del emisor')),
+    ).toBe(true);
+    expect(
+      alertsSeniat.some((a) => a.type === 'warning' && a.detail.includes('sello húmedo')),
+    ).toBe(true);
+  });
 });

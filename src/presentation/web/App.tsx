@@ -1619,6 +1619,129 @@ export function App() {
                                   </button>
                                 </div>
 
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-white border border-blue-100 rounded p-2">
+                                  <div>
+                                    <label className="block text-[10px] text-slate-500">
+                                      RIF Emisor (SENIAT)
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={selectedDoc.issuerRif ?? ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        void updateActiveCase((c) => ({
+                                          ...c,
+                                          documents: c.documents.map((d, idx) =>
+                                            idx === selectedDocIdx ? { ...d, issuerRif: val } : d,
+                                          ),
+                                        }));
+                                      }}
+                                      placeholder="Ej. J-29823705-8"
+                                      className="w-full bg-slate-50 border border-slate-200 rounded px-2 py-1 font-mono"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[10px] text-slate-500">
+                                      N° Factura
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={selectedDoc.invoiceNumber ?? ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        void updateActiveCase((c) => ({
+                                          ...c,
+                                          documents: c.documents.map((d, idx) =>
+                                            idx === selectedDocIdx ? { ...d, invoiceNumber: val } : d,
+                                          ),
+                                        }));
+                                      }}
+                                      placeholder="Ej. 0000282736"
+                                      className="w-full bg-slate-50 border border-slate-200 rounded px-2 py-1 font-mono"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[10px] text-slate-500">
+                                      N° Control
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={selectedDoc.controlNumber ?? ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        void updateActiveCase((c) => ({
+                                          ...c,
+                                          documents: c.documents.map((d, idx) =>
+                                            idx === selectedDocIdx ? { ...d, controlNumber: val } : d,
+                                          ),
+                                        }));
+                                      }}
+                                      placeholder="Ej. 00-00016622"
+                                      className="w-full bg-slate-50 border border-slate-200 rounded px-2 py-1 font-mono"
+                                    />
+                                  </div>
+                                  <div className="sm:col-span-3 flex flex-wrap gap-3 pt-1 text-[11px] text-slate-700">
+                                    <label className="inline-flex items-center gap-1 cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={Boolean(selectedDoc.hasWetPaidStamp)}
+                                        onChange={() =>
+                                          void updateActiveCase((c) => ({
+                                            ...c,
+                                            documents: c.documents.map((d, idx) =>
+                                              idx === selectedDocIdx
+                                                ? { ...d, hasWetPaidStamp: !d.hasWetPaidStamp }
+                                                : d,
+                                            ),
+                                          }))
+                                        }
+                                      />
+                                      Sello Pagado
+                                    </label>
+                                    <label className="inline-flex items-center gap-1 cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={Boolean(selectedDoc.hasFiscalMachineNumber)}
+                                        onChange={() =>
+                                          void updateActiveCase((c) => ({
+                                            ...c,
+                                            documents: c.documents.map((d, idx) =>
+                                              idx === selectedDocIdx
+                                                ? {
+                                                    ...d,
+                                                    hasFiscalMachineNumber: !d.hasFiscalMachineNumber,
+                                                  }
+                                                : d,
+                                            ),
+                                          }))
+                                        }
+                                      />
+                                      Máquina Fiscal
+                                    </label>
+                                    <label className="inline-flex items-center gap-1 cursor-pointer text-amber-800">
+                                      <input
+                                        type="checkbox"
+                                        checked={Boolean(selectedDoc.isDeliveryNoteOrNonFiscal)}
+                                        onChange={() =>
+                                          void updateActiveCase((c) => ({
+                                            ...c,
+                                            documents: c.documents.map((d, idx) =>
+                                              idx === selectedDocIdx
+                                                ? {
+                                                    ...d,
+                                                    isDeliveryNoteOrNonFiscal:
+                                                      !d.isDeliveryNoteOrNonFiscal,
+                                                  }
+                                                : d,
+                                            ),
+                                          }))
+                                        }
+                                      />
+                                      Nota de Entrega (No fiscal)
+                                    </label>
+                                  </div>
+                                </div>
+
                                 {selectedDoc.items.length === 0 ? (
                                   <p className="text-slate-500 italic">
                                     Sin líneas desglosadas. Usa "+ Agregar línea" para registrar el monto.

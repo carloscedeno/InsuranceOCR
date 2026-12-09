@@ -53,6 +53,7 @@ create table if not exists public.documentos (
   monto_bs numeric(14, 2) not null default 0,
   tasa_bcv_doc numeric(12, 4),
   moneda text default 'VES',
+  fiscal_json jsonb default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
 

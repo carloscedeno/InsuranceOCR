@@ -70,6 +70,11 @@ export const ExtractedDocumentSchema = z.object({
   hasWetPaidStamp: z.boolean().optional(),
   hasFiscalMachineNumber: z.boolean().optional(),
   hasPaymentSupport: z.boolean().optional(),
+  issuerRif: z.string().optional(),
+  invoiceNumber: z.string().optional(),
+  controlNumber: z.string().optional(),
+  hasFiscalAddress: z.boolean().optional(),
+  isDeliveryNoteOrNonFiscal: z.boolean().optional(),
 });
 export type ExtractedDocument = z.infer<typeof ExtractedDocumentSchema>;
 

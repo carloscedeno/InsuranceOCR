@@ -39,6 +39,7 @@ interface DbDocRow {
   monto_bs: number | string | null;
   tasa_bcv_doc: number | string | null;
   moneda: 'VES' | 'USD' | null;
+  fiscal_json: Record<string, unknown> | null;
 }
 
 interface DbCaseRow {
@@ -204,6 +205,15 @@ export async function saveCaseToSupabase(caseRecord: CaseRecord): Promise<boolea
       monto_bs: doc.totalBs,
       tasa_bcv_doc: doc.bcvRateApplied ?? null,
       moneda: doc.currency ?? 'VES',
+      fiscal_json: {
+        issuerRif: doc.issuerRif ?? '',
+        invoiceNumber: doc.invoiceNumber ?? '',
+        controlNumber: doc.controlNumber ?? '',
+        hasWetPaidStamp: doc.hasWetPaidStamp,
+        hasFiscalMachineNumber: doc.hasFiscalMachineNumber,
+        hasFiscalAddress: doc.hasFiscalAddress,
+        isDeliveryNoteOrNonFiscal: doc.isDeliveryNoteOrNonFiscal,
+      },
     }));
 
     const { error: docsErr } = await supabase.from('documentos').upsert(docRows);
@@ -259,6 +269,34 @@ export async function listCasesFromSupabase(): Promise<CaseRecord[]> {
       totalBs: Number(d.monto_bs) || 0,
       bcvRateApplied: d.tasa_bcv_doc ? Number(d.tasa_bcv_doc) : undefined,
       currency: d.moneda ?? 'VES',
+      issuerRif:
+        typeof d.fiscal_json?.issuerRif === 'string' && d.fiscal_json.issuerRif
+          ? d.fiscal_json.issuerRif
+          : undefined,
+      invoiceNumber:
+        typeof d.fiscal_json?.invoiceNumber === 'string' && d.fiscal_json.invoiceNumber
+          ? d.fiscal_json.invoiceNumber
+          : undefined,
+      controlNumber:
+        typeof d.fiscal_json?.controlNumber === 'string' && d.fiscal_json.controlNumber
+          ? d.fiscal_json.controlNumber
+          : undefined,
+      hasWetPaidStamp:
+        typeof d.fiscal_json?.hasWetPaidStamp === 'boolean'
+          ? d.fiscal_json.hasWetPaidStamp
+          : undefined,
+      hasFiscalMachineNumber:
+        typeof d.fiscal_json?.hasFiscalMachineNumber === 'boolean'
+          ? d.fiscal_json.hasFiscalMachineNumber
+          : undefined,
+      hasFiscalAddress:
+        typeof d.fiscal_json?.hasFiscalAddress === 'boolean'
+          ? d.fiscal_json.hasFiscalAddress
+          : undefined,
+      isDeliveryNoteOrNonFiscal:
+        typeof d.fiscal_json?.isDeliveryNoteOrNonFiscal === 'boolean'
+          ? d.fiscal_json.isDeliveryNoteOrNonFiscal
+          : undefined,
     })),
   }));
 }

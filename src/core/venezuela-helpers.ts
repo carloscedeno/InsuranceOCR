@@ -462,15 +462,38 @@ export function evaluateCrossChecks(
       }
     }
     if (doc.category === 'Factura / Recibo') {
-      const missingChecks: string[] = [];
-      if (doc.hasWetPaidStamp === false) missingChecks.push('sello húmedo de pagado');
-      if (doc.hasFiscalMachineNumber === false) missingChecks.push('N° máquina fiscal');
-      if (missingChecks.length > 0) {
+      if (doc.isDeliveryNoteOrNonFiscal) {
         alerts.push({
           type: 'warning',
-          title: `Revisión de soporte fiscal en ${doc.filename} (RF-10)`,
-          detail: `Verifica si requiere: ${missingChecks.join(' / ')} antes de subir al portal.`,
+          title: `Posible Nota de Entrega / No Fiscal (${doc.filename} — SENIAT RF-10)`,
+          detail:
+            'Las aseguradoras rechazan notas de entrega o proformas como comprobante de reembolso. Solicita factura fiscal válida.',
         });
+      } else {
+        const missingChecks: string[] = [];
+        if (doc.issuerRif !== undefined && !doc.issuerRif.trim()) {
+          missingChecks.push('RIF del emisor');
+        }
+        if (doc.invoiceNumber !== undefined && !doc.invoiceNumber.trim()) {
+          missingChecks.push('N° de Factura');
+        }
+        if (
+          doc.controlNumber !== undefined &&
+          !doc.controlNumber.trim() &&
+          doc.hasFiscalMachineNumber !== true
+        ) {
+          missingChecks.push('N° de Control');
+        }
+        if (doc.hasFiscalAddress === false) missingChecks.push('dirección fiscal');
+        if (doc.hasWetPaidStamp === false) missingChecks.push('sello húmedo de pagado');
+        if (doc.hasFiscalMachineNumber === false) missingChecks.push('N° máquina fiscal');
+        if (missingChecks.length > 0) {
+          alerts.push({
+            type: 'warning',
+            title: `Revisión SENIAT / fiscal en ${doc.filename} (RF-10)`,
+            detail: `Verifica si falta: ${missingChecks.join(', ')} antes de subir al portal.`,
+          });
+        }
       }
     }
   }
