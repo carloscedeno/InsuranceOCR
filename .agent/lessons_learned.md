@@ -12,3 +12,8 @@
 ### [2026-12-07] `Uint8Array` en TypeScript 5.7+ con `Blob` constructor
 - **Síntoma:** Pasar un `Uint8Array` tipado con `ArrayBufferLike` genérico directamente a `new Blob([bytes])` puede disparar incompatibilidad estricta con `BlobPart` en TS 5.7+.
 - **Solución / Regla:** Copiar a un `new Uint8Array(bytes.byteLength)` respaldado explícitamente por `ArrayBuffer` antes de construir el `Blob`.
+
+### [2026-12-13] Tailwind v4: `@apply` falla en CSS plano importado por Vite
+- **Síntoma:** El build falla con `Cannot apply unknown utility class 'font-sans' ... missing '@reference'` al importar un CSS plano que contiene `@apply` o directivas `@tailwind`.
+- **Causa raíz:** Con Tailwind v4 + `@cloudflare/vite-plugin`, `@apply` requiere un `@reference` a la hoja principal de utilidades; los archivos secundarios importados fuera de `styles.css` no conocen las utilidades.
+- **Solución / Regla:** Escribir CSS puro (sin `@apply` ni directivas) en archivos secundarios como `accessibility.css`, o agregar `@reference "./styles.css";` al inicio si se necesita usar utilidades allí. Validado por build exitoso tras reescribir a CSS plano.
