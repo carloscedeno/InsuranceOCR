@@ -148,6 +148,7 @@ export function App() {
   const [pdfMode, setPdfMode] = useState<'all' | 'medical_only'>('all');
   const [engineMode, setEngineMode] = useState<OcrEngineMode>('auto');
   const [showSettings, setShowSettings] = useState<boolean>(false);
+  const [highContrast, setHighContrast] = useState<boolean>(false);
 
   const [supabaseStatus, setSupabaseStatus] = useState<SupabaseSyncStatus>({
     connected: false,
@@ -569,7 +570,7 @@ export function App() {
     activeCase?.documents[selectedDocIdx] ?? activeCase?.documents[0] ?? null;
 
   return (
-    <div className="max-w-7xl mx-auto p-3 sm:p-5 space-y-4">
+    <div className={`max-w-7xl mx-auto p-3 sm:p-5 space-y-6 text-lg ${highContrast ? 'bg-black text-white border border-gray-700' : 'bg-white text-slate-900 border border-slate-200'}`}>
       {/* HEADER */}
       <header className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
         <div className="flex items-center gap-3 min-w-0">
@@ -655,6 +656,14 @@ export function App() {
             className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-200 cursor-pointer"
           >
             ⚙ Motor OCR
+          </button>
+          <button
+            type="button"
+            onClick={() => setHighContrast(!highContrast)}
+            className="px-2 py-1.5 rounded bg-gray-100 text-gray-800 hover:bg-gray-200"
+            aria-label="Toggle modo mayor"
+          >
+            🌙/☀️
           </button>
         </div>
       </header>
