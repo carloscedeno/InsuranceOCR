@@ -570,20 +570,20 @@ export function App() {
     activeCase?.documents[selectedDocIdx] ?? activeCase?.documents[0] ?? null;
 
   return (
-    <div className={`max-w-7xl mx-auto p-3 sm:p-5 space-y-6 text-xl leading-relaxed ${highContrast ? 'high-contrast-mode' : ''}`}>
+    <div className={`max-w-7xl mx-auto p-3 sm:p-5 space-y-6 text-lg ${highContrast ? 'bg-black text-white border border-gray-700' : 'bg-white text-slate-900 border border-slate-200'}`}>
       {/* HEADER */}
       <header className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-lg shrink-0">
+          <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-sm shrink-0">
             SO
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="font-bold text-xl text-slate-900 truncate">
+              <h1 className="font-bold text-base text-slate-900 truncate">
                 SegurOCR Venezuela
               </h1>
               <span
-                className={`text-base px-2 py-0.5 rounded-full font-medium ${
+                className={`text-xs px-2 py-0.5 rounded-full font-medium ${
                   supabaseStatus.schemaReady
                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                     : 'bg-amber-50 text-amber-700 border border-amber-200'
@@ -594,14 +594,14 @@ export function App() {
                   : 'Modo Local (Falta correr SQL en Supabase)'}
               </span>
             </div>
-            <p className="text-base text-slate-500 truncate">
+            <p className="text-xs text-slate-500 truncate">
               Suelta fotos/PDFs → detecta cédula → extrae fecha, diagnóstico y costos Bs./USD
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-base">
+          <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs">
             <span className="text-slate-600 font-medium">BCV:</span>
             <input
               type="number"
@@ -620,7 +620,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setGlobalView('main')}
-            className={`px-3 py-1.5 rounded-lg text-base font-semibold cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
               globalView === 'main'
                 ? 'bg-blue-600 text-white'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -631,7 +631,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setGlobalView('crm')}
-            className={`px-3 py-1.5 rounded-lg text-base font-semibold cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
               globalView === 'crm'
                 ? 'bg-blue-600 text-white'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -642,7 +642,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setGlobalView('templates')}
-            className={`px-3 py-1.5 rounded-lg text-base font-semibold cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
               globalView === 'templates'
                 ? 'bg-blue-600 text-white'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -653,24 +653,24 @@ export function App() {
           <button
             type="button"
             onClick={() => setShowSettings(true)}
-            className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-base font-medium text-slate-700 hover:bg-slate-200 cursor-pointer"
+            className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-200 cursor-pointer"
           >
             ⚙ Motor OCR
           </button>
           <button
             type="button"
             onClick={() => setHighContrast(!highContrast)}
-            className={`px-3 py-2 rounded-lg text-base font-semibold cursor-pointer ${highContrast ? 'bg-yellow-400 text-black' : 'bg-slate-900 text-white hover:bg-slate-700'}`}
-            aria-label="Activar o desactivar modo de alto contraste para personas mayores"
+            className="px-2 py-1.5 rounded bg-gray-100 text-gray-800 hover:bg-gray-200"
+            aria-label="Toggle modo mayor"
           >
-            {highContrast ? '☀️ Texto grande' : '🌙 Texto grande'}
+            🌙/☀️
           </button>
         </div>
       </header>
 
       {/* AVISO SI FALTA CORRER EL SQL EN SUPABASE */}
       {!supabaseStatus.schemaReady && supabaseStatus.errorHint && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 text-base text-amber-900 flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
           <span>
             <strong>Aviso Supabase:</strong> {supabaseStatus.errorHint} (Mientras tanto puedes probar todo en pantalla sin bloqueos).
           </span>
@@ -679,7 +679,7 @@ export function App() {
 
       {/* TOAST */}
       {toastMessage && (
-        <div className="bg-blue-50 border border-blue-200 text-blue-950 rounded-xl px-4 py-2.5 text-base flex items-center justify-between gap-3">
+        <div className="bg-blue-50 border border-blue-200 text-blue-950 rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-3">
           <span className="font-medium">{toastMessage}</span>
           <button
             type="button"
@@ -701,7 +701,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setStageMode('dropzone')}
-              className="w-full bg-blue-600 text-white py-2.5 px-3 rounded-lg text-base font-bold hover:bg-blue-700 transition cursor-pointer"
+              className="w-full bg-blue-600 text-white py-2.5 px-3 rounded-lg text-xs font-bold hover:bg-blue-700 transition cursor-pointer"
             >
               + Cargar Documentos Nuevos
             </button>
@@ -711,17 +711,17 @@ export function App() {
               value={sidebarSearch}
               onChange={(e) => setSidebarSearch(e.target.value)}
               placeholder="Buscar asegurado o cédula..."
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-base"
+              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
             />
 
-            <div className="flex items-center justify-between text-base text-slate-500 px-1">
+            <div className="flex items-center justify-between text-xs text-slate-500 px-1">
               <span className="font-semibold uppercase">Casos Recientes</span>
               <span className="font-mono">{filteredSidebarCases.length}</span>
             </div>
 
             <div className="space-y-1.5 max-h-[520px] overflow-y-auto">
               {filteredSidebarCases.length === 0 ? (
-                <p className="text-base text-slate-400 text-center py-6">
+                <p className="text-xs text-slate-400 text-center py-6">
                   Aún no hay casos cargados. Suelta tus primeros archivos a la derecha.
                 </p>
               ) : (
@@ -744,7 +744,7 @@ export function App() {
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-base font-bold truncate text-slate-900">
+                        <span className="text-xs font-bold truncate text-slate-900">
                           {c.patientName}
                         </span>
                         <span
@@ -753,11 +753,11 @@ export function App() {
                           }`}
                         />
                       </div>
-                      <div className="flex items-center justify-between text-base text-slate-500 mt-0.5">
+                      <div className="flex items-center justify-between text-xs text-slate-500 mt-0.5">
                         <span className="font-mono">{c.cedulaRif || 'Sin CI'}</span>
                         <span>{c.ramo}</span>
                       </div>
-                      <div className="text-base text-slate-500 truncate mt-0.5">
+                      <div className="text-xs text-slate-500 truncate mt-0.5">
                         {c.diagnosisOrReason}
                       </div>
                     </div>
@@ -781,13 +781,13 @@ export function App() {
                 }}
                 className="bg-white border-2 border-dashed border-blue-400 rounded-xl p-8 text-center space-y-4 shadow-xs"
               >
-                <span className="inline-block px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-base font-semibold">
+                <span className="inline-block px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold">
                   Cero registro manual · Todos los ramos
                 </span>
                 <h2 className="text-lg sm:text-xl font-bold text-slate-900 max-w-xl mx-auto">
                   Arrastra aquí las fotos de WhatsApp o PDFs del cliente
                 </h2>
-                <p className="text-base text-slate-500 max-w-xl mx-auto">
+                <p className="text-xs text-slate-500 max-w-xl mx-auto">
                   Sube Cédula, Informe Médico, Récipe, Exámenes, Facturas o Presupuestos. El sistema lee todo gratis con <strong>Unlimited-OCR / Workers AI</strong>, detecta si la cédula es nueva y extrae fechas, diagnósticos y montos Bs./USD.
                 </p>
 
@@ -810,7 +810,7 @@ export function App() {
                     type="button"
                     disabled={isProcessing}
                     onClick={() => fileInputRef.current?.click()}
-                    className="bg-blue-600 text-white px-5 py-2.5 rounded-lg text-base font-bold hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                    className="bg-blue-600 text-white px-5 py-2.5 rounded-lg text-xs font-bold hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
                   >
                     {isProcessing
                       ? 'Procesando documentos...'
@@ -820,14 +820,14 @@ export function App() {
                     type="button"
                     disabled={isProcessing}
                     onClick={() => void loadDemoCase()}
-                    className="bg-slate-100 text-slate-800 border border-slate-300 px-4 py-2.5 rounded-lg text-base font-semibold hover:bg-slate-200 cursor-pointer"
+                    className="bg-slate-100 text-slate-800 border border-slate-300 px-4 py-2.5 rounded-lg text-xs font-semibold hover:bg-slate-200 cursor-pointer"
                   >
                     Cargar Caso Demo Completo (Probar en 1 clic)
                   </button>
                 </div>
 
                 {isProcessing && (
-                  <div className="max-w-md mx-auto pt-3 text-base text-blue-700 font-medium">
+                  <div className="max-w-md mx-auto pt-3 text-xs text-blue-700 font-medium">
                     ⏳ {progressLabel}
                   </div>
                 )}
@@ -840,13 +840,13 @@ export function App() {
                 {/* 1. BANNER DE AUTO-DETECCIÓN DE CÉDULA */}
                 {!matchingInsured && (
                   <div className="bg-amber-50 border-l-4 border-amber-500 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1 text-base">
+                    <div className="space-y-1 text-xs">
                       <div className="font-bold text-amber-800 uppercase">
                         {activeCase.cedulaRif
                           ? `Nueva Cédula Detectada (${activeCase.cedulaRif})`
                           : 'Persona no vinculada a Cartera'}
                       </div>
-                      <div className="text-lg font-bold text-slate-900">
+                      <div className="text-sm font-bold text-slate-900">
                         {activeCase.patientName} no está en tu Cartera de Asegurados. ¿Agregar en 1 clic?
                       </div>
                     </div>
@@ -856,12 +856,12 @@ export function App() {
                         value={quickInsurerInput}
                         onChange={(e) => setQuickInsurerInput(e.target.value)}
                         placeholder="Aseguradora (ej. Mercantil)"
-                        className="bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 text-base"
+                        className="bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 text-xs"
                       />
                       <button
                         type="button"
                         onClick={() => void handleConfirmAddInsured()}
-                        className="bg-blue-600 text-white px-3.5 py-2 rounded-lg text-base font-bold hover:bg-blue-700 cursor-pointer"
+                        className="bg-blue-600 text-white px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-blue-700 cursor-pointer"
                       >
                         ✓ Sí, Agregar Asegurado
                       </button>
@@ -882,7 +882,7 @@ export function App() {
                               ramo: e.target.value as RamoType,
                             }))
                           }
-                          className="text-base px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-semibold border border-blue-200"
+                          className="text-xs px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-semibold border border-blue-200"
                         >
                           <option value="Salud / HCM">Salud / HCM</option>
                           <option value="Automóvil">Automóvil</option>
@@ -896,13 +896,13 @@ export function App() {
                               caseType: e.target.value as 'Reembolso' | 'Carta Aval',
                             }))
                           }
-                          className="bg-slate-100 border border-slate-300 rounded px-2 py-0.5 text-base font-semibold text-slate-700"
+                          className="bg-slate-100 border border-slate-300 rounded px-2 py-0.5 text-xs font-semibold text-slate-700"
                           title="Tipo de trámite"
                         >
                           <option value="Reembolso">Reembolso</option>
                           <option value="Carta Aval">Carta Aval</option>
                         </select>
-                        <span className="text-base text-slate-500">
+                        <span className="text-xs text-slate-500">
                           {matchingInsured ? '✓ En Cartera de Asegurados' : 'Lectura reciente'}
                         </span>
                         {matchingInsured && (
@@ -916,7 +916,7 @@ export function App() {
                               setPolicyExclusions(matchingInsured.exclusions ?? []);
                               setShowPolicyModal(true);
                             }}
-                            className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-lg font-semibold hover:bg-indigo-100 cursor-pointer"
+                            className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold hover:bg-indigo-100 cursor-pointer"
                           >
                             Póliza y Exclusiones
                             {matchingInsured.exclusions?.length
@@ -928,7 +928,7 @@ export function App() {
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                         <div>
-                          <label className="block text-lg text-slate-500 mb-0.5">
+                          <label className="block text-[11px] text-slate-500 mb-0.5">
                             Beneficiario / Paciente
                           </label>
                           <input
@@ -937,12 +937,12 @@ export function App() {
                             onChange={(e) =>
                               void updateActiveCase((c) => ({ ...c, patientName: e.target.value }))
                             }
-                            className="w-full text-xl font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                            className="w-full text-base font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded px-2 py-1"
                             placeholder="Nombre del paciente / asegurado"
                           />
                         </div>
                         <div>
-                          <label className="block text-lg text-slate-500 mb-0.5">
+                          <label className="block text-[11px] text-slate-500 mb-0.5">
                             Cédula Beneficiario
                           </label>
                           <input
@@ -951,7 +951,7 @@ export function App() {
                             onChange={(e) =>
                               void updateActiveCase((c) => ({ ...c, cedulaRif: e.target.value }))
                             }
-                            className="w-full text-base font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded px-2 py-1.5"
+                            className="w-full text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded px-2 py-1.5"
                             placeholder="Cédula o RIF (ej. V-18452910)"
                           />
                         </div>
@@ -962,7 +962,7 @@ export function App() {
                         identityCandidates.length > 1) && (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                           <div>
-                            <label className="block text-lg text-slate-500 mb-0.5">
+                            <label className="block text-[11px] text-slate-500 mb-0.5">
                               Tomador / Titular (Póliza)
                             </label>
                             <input
@@ -974,12 +974,12 @@ export function App() {
                                   titularName: e.target.value,
                                 }))
                               }
-                              className="w-full text-base font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                              className="w-full text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded px-2 py-1"
                               placeholder="Nombre del Tomador / Titular"
                             />
                           </div>
                           <div>
-                            <label className="block text-lg text-slate-500 mb-0.5">
+                            <label className="block text-[11px] text-slate-500 mb-0.5">
                               Cédula / RIF Tomador
                             </label>
                             <input
@@ -991,7 +991,7 @@ export function App() {
                                   titularCedula: e.target.value,
                                 }))
                               }
-                              className="w-full text-base font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                              className="w-full text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded px-2 py-1"
                               placeholder="Cédula del Tomador (ej. V-13833845)"
                             />
                           </div>
@@ -1008,7 +1008,7 @@ export function App() {
                             status: e.target.value as CaseStatus,
                           }))
                         }
-                        className="bg-slate-100 border border-slate-300 rounded-lg px-2.5 py-1.5 text-base font-semibold"
+                        className="bg-slate-100 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
                       >
                         <option value="Faltan Recaudos">Faltan Recaudos</option>
                         <option value="En Revisión">En Revisión</option>
@@ -1031,7 +1031,7 @@ export function App() {
                           }))
                         }
                         placeholder="N° Ticket / Incidencia"
-                        className="w-44 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-base font-mono"
+                        className="w-44 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono"
                       />
 
                       <input
@@ -1051,14 +1051,14 @@ export function App() {
                         type="button"
                         disabled={isProcessing}
                         onClick={() => addMoreInputRef.current?.click()}
-                        className="px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-300 text-base font-semibold hover:bg-slate-200 cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-300 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
                       >
                         + Agregar foto al caso
                       </button>
                       <button
                         type="button"
                         onClick={() => setDeleteTarget({ type: 'case', caseRecord: activeCase })}
-                        className="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-700 border border-red-200 text-base font-semibold hover:bg-red-100 cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-700 border border-red-200 text-xs font-semibold hover:bg-red-100 cursor-pointer"
                         title="Eliminar este caso de forma segura"
                       >
                         Eliminar caso
@@ -1068,12 +1068,12 @@ export function App() {
 
                   {/* CARTAS AVALES MÚLTIPLES (RF-17) */}
                   {activeCase.caseType === 'Carta Aval' && (
-                    <div className="bg-indigo-50/70 border border-indigo-200 rounded-lg p-3 text-base space-y-2">
+                    <div className="bg-indigo-50/70 border border-indigo-200 rounded-lg p-3 text-xs space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-bold text-indigo-950">
                           Destinos de Carta Aval (Clínica / Casa Comercial de Insumos — RF-17)
                         </span>
-                        <span className="text-lg text-indigo-700">
+                        <span className="text-[11px] text-indigo-700">
                           {(activeCase.cartaAvalTargets ?? []).length} carta(s) registrada(s)
                         </span>
                       </div>
@@ -1101,7 +1101,7 @@ export function App() {
                                     ),
                                   }));
                                 }}
-                                className="bg-slate-50 border border-slate-200 rounded px-1 py-0.5 text-lg"
+                                className="bg-slate-50 border border-slate-200 rounded px-1 py-0.5 text-[11px]"
                               >
                                 <option value="Pendiente">Pendiente</option>
                                 <option value="Solicitada">Solicitada</option>
@@ -1167,7 +1167,7 @@ export function App() {
                   )}
 
                   {/* 4 TARJETAS DE PARÁMETROS BÁSICOS */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-base">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
                     <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1">
                       <div className="text-slate-500">Fecha Consulta / Evento</div>
                       <input
@@ -1176,7 +1176,7 @@ export function App() {
                         onChange={(e) =>
                           void updateActiveCase((c) => ({ ...c, eventDate: e.target.value }))
                         }
-                        className="w-full font-bold font-mono text-lg bg-white border border-slate-200 rounded px-2 py-0.5"
+                        className="w-full font-bold font-mono text-sm bg-white border border-slate-200 rounded px-2 py-0.5"
                       />
                       <input
                         type="text"
@@ -1214,7 +1214,7 @@ export function App() {
 
                     <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
                       <div className="text-slate-500">Costo Reconocido (BCV {bcvRate})</div>
-                      <div className="font-bold font-mono text-xl text-blue-600 mt-1">
+                      <div className="font-bold font-mono text-base text-blue-600 mt-1">
                         {activeTotals.totalBs > 0
                           ? formatUsd(activeTotals.totalUsd)
                           : 'Sin factura'}
@@ -1238,7 +1238,7 @@ export function App() {
                             setSelectedDocIdx(idx);
                             setDetailTab('docs');
                           }}
-                          className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-base font-medium hover:border-blue-500 cursor-pointer"
+                          className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-xs font-medium hover:border-blue-500 cursor-pointer"
                         >
                           📄 {doc.category}
                         </button>
@@ -1249,21 +1249,21 @@ export function App() {
                       <button
                         type="button"
                         onClick={handleCopyWhatsapp}
-                        className="px-3 py-2 rounded-lg bg-slate-100 border border-slate-300 text-base font-semibold hover:bg-slate-200 cursor-pointer"
+                        className="px-3 py-2 rounded-lg bg-slate-100 border border-slate-300 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
                       >
                         Copiar WhatsApp
                       </button>
                       <button
                         type="button"
                         onClick={handleDownloadExcel}
-                        className="px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 text-base font-semibold hover:bg-emerald-100 cursor-pointer"
+                        className="px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 text-xs font-semibold hover:bg-emerald-100 cursor-pointer"
                       >
                         Descargar Excel (.xls)
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleDownloadPdf()}
-                        className="px-3.5 py-2 rounded-lg bg-blue-600 text-white text-base font-bold hover:bg-blue-700 cursor-pointer"
+                        className="px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 cursor-pointer"
                       >
                         Descargar PDF Único
                       </button>
@@ -1286,7 +1286,7 @@ export function App() {
                         key={key}
                         type="button"
                         onClick={() => setDetailTab(key)}
-                        className={`px-3 py-1.5 rounded-lg text-base font-semibold cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                           detailTab === key
                             ? 'bg-blue-600 text-white'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -1302,10 +1302,10 @@ export function App() {
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
                       <div className="md:col-span-7 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="text-base font-bold uppercase text-slate-500">
+                          <h3 className="text-xs font-bold uppercase text-slate-500">
                             Auditoría Cruzada entre Documentos
                           </h3>
-                          <label className="flex items-center gap-1.5 text-base text-slate-700 cursor-pointer">
+                          <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
                             <input
                               type="checkbox"
                               checked={Boolean(activeCase.preoperativeException)}
@@ -1321,7 +1321,7 @@ export function App() {
                         </div>
 
                         {doctorGroups.length > 1 && (
-                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-1.5 text-base">
+                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-1.5 text-xs">
                             <div className="font-bold text-slate-700">
                               Agrupación por Médico / Emisor ({doctorGroups.length} grupos — RF-07):
                             </div>
@@ -1341,7 +1341,7 @@ export function App() {
                         {activeAlerts.map((a, i) => (
                           <div
                             key={i}
-                            className={`rounded-lg p-3 text-base border-l-4 ${
+                            className={`rounded-lg p-3 text-xs border-l-4 ${
                               a.type === 'warning'
                                 ? 'bg-amber-50 border-amber-500 text-amber-950'
                                 : a.type === 'success'
@@ -1355,7 +1355,7 @@ export function App() {
                         ))}
 
                         {identityCandidates.length > 1 && (
-                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-base">
+                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
                             <div className="font-bold text-slate-800">
                               Escoger Tomador vs. Beneficiario (o unificar lectura OCR):
                             </div>
@@ -1460,7 +1460,7 @@ export function App() {
                         )}
                       </div>
                       <div className="md:col-span-5 space-y-2">
-                        <h3 className="text-base font-bold uppercase text-slate-500">
+                        <h3 className="text-xs font-bold uppercase text-slate-500">
                           Checklist del Trámite ({activeCase.ramo})
                         </h3>
                         {activeChecklist.required.map((req) => {
@@ -1468,7 +1468,7 @@ export function App() {
                           return (
                             <div
                               key={req}
-                              className="flex items-center justify-between py-1.5 px-3 rounded bg-slate-50 border border-slate-200 text-base"
+                              className="flex items-center justify-between py-1.5 px-3 rounded bg-slate-50 border border-slate-200 text-xs"
                             >
                               <span>{req}</span>
                               <span
@@ -1494,7 +1494,7 @@ export function App() {
                             key={d.id}
                             type="button"
                             onClick={() => setSelectedDocIdx(idx)}
-                            className={`px-2.5 py-1 rounded text-base font-semibold cursor-pointer ${
+                            className={`px-2.5 py-1 rounded text-xs font-semibold cursor-pointer ${
                               idx === selectedDocIdx
                                 ? 'bg-blue-600 text-white'
                                 : 'bg-slate-100 text-slate-700'
@@ -1507,7 +1507,7 @@ export function App() {
 
                       <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
                         <div className="md:col-span-5 bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
-                          <div className="flex justify-between items-center gap-2 text-base text-slate-500">
+                          <div className="flex justify-between items-center gap-2 text-xs text-slate-500">
                             <span className="font-mono truncate">{selectedDoc.filename}</span>
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
@@ -1521,7 +1521,7 @@ export function App() {
                               <button
                                 type="button"
                                 onClick={() => setZoomLevel(1)}
-                                className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono text-lg cursor-pointer"
+                                className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px] cursor-pointer"
                                 title="Tamaño normal"
                               >
                                 {Math.round(zoomLevel * 100)}%
@@ -1562,13 +1562,13 @@ export function App() {
                               />
                             </div>
                           ) : (
-                            <div className="bg-white border border-slate-200 rounded p-3 text-base font-mono whitespace-pre-wrap max-h-72 overflow-y-auto">
+                            <div className="bg-white border border-slate-200 rounded p-3 text-xs font-mono whitespace-pre-wrap max-h-72 overflow-y-auto">
                               {selectedDoc.rawOcrText}
                             </div>
                           )}
                         </div>
 
-                        <div className="md:col-span-7 space-y-2.5 text-base">
+                        <div className="md:col-span-7 space-y-2.5 text-xs">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div>
                               <label className="block text-slate-500 mb-1">Clasificación</label>
@@ -1676,7 +1676,7 @@ export function App() {
                                     <div className="font-bold text-slate-900">
                                       Detalle Financiero y Line Items
                                     </div>
-                                    <div className="text-lg text-slate-600 flex flex-wrap items-center gap-2 mt-0.5">
+                                    <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-2 mt-0.5">
                                       <span>
                                         Total:{' '}
                                         <strong className="font-mono text-blue-700">
@@ -1782,7 +1782,7 @@ export function App() {
 
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-white border border-blue-100 rounded p-2">
                                   <div>
-                                    <label className="block text-lg text-slate-500">
+                                    <label className="block text-[10px] text-slate-500">
                                       RIF Emisor (SENIAT)
                                     </label>
                                     <input
@@ -1802,7 +1802,7 @@ export function App() {
                                     />
                                   </div>
                                   <div>
-                                    <label className="block text-lg text-slate-500">
+                                    <label className="block text-[10px] text-slate-500">
                                       N° Factura
                                     </label>
                                     <input
@@ -1822,7 +1822,7 @@ export function App() {
                                     />
                                   </div>
                                   <div>
-                                    <label className="block text-lg text-slate-500">
+                                    <label className="block text-[10px] text-slate-500">
                                       N° Control
                                     </label>
                                     <input
@@ -1841,7 +1841,7 @@ export function App() {
                                       className="w-full bg-slate-50 border border-slate-200 rounded px-2 py-1 font-mono"
                                     />
                                   </div>
-                                  <div className="sm:col-span-3 flex flex-wrap gap-3 pt-1 text-lg text-slate-700">
+                                  <div className="sm:col-span-3 flex flex-wrap gap-3 pt-1 text-[11px] text-slate-700">
                                     <label className="inline-flex items-center gap-1 cursor-pointer">
                                       <input
                                         type="checkbox"
@@ -2132,7 +2132,7 @@ export function App() {
                                   ),
                                 }));
                               }}
-                              className="w-full bg-slate-50 border border-slate-300 rounded p-2.5 font-mono text-base"
+                              className="w-full bg-slate-50 border border-slate-300 rounded p-2.5 font-mono text-xs"
                             />
                           </div>
                         </div>
@@ -2143,7 +2143,7 @@ export function App() {
                   {/* PESTAÑA MONTOS */}
                   {detailTab === 'montos' && (
                     <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-base">
+                      <table className="w-full text-left border-collapse text-xs">
                         <thead>
                           <tr className="border-b border-slate-200 text-slate-500">
                             <th className="py-2 pr-2">Incluir</th>
@@ -2214,7 +2214,7 @@ export function App() {
 
                   {/* PESTAÑA WHATSAPP Y ORDEN PDF */}
                   {detailTab === 'pdf' && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-base">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                       <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2.5">
                         <div className="font-bold">Empaquetado PDF según Aseguradora (RF-20):</div>
                         <select
@@ -2277,7 +2277,7 @@ export function App() {
                                     key={key}
                                     type="button"
                                     onClick={() => setCommTemplate(key)}
-                                    className={`px-2 py-0.5 rounded text-lg font-semibold cursor-pointer ${
+                                    className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
                                       commTemplate === key
                                         ? 'bg-slate-800 text-white'
                                         : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
@@ -2302,7 +2302,7 @@ export function App() {
                               readOnly
                               rows={8}
                               value={currentText}
-                              className="w-full bg-white border border-slate-300 rounded p-2 text-base font-sans"
+                              className="w-full bg-white border border-slate-300 rounded p-2 text-xs font-sans"
                             />
                           </div>
                         );
@@ -2319,9 +2319,9 @@ export function App() {
       {/* TABLA CRM GLOBAL */}
       {globalView === 'crm' && (
         <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs">
-          <h2 className="text-xl font-bold">Tablero CRM de Asegurados y Reclamos</h2>
+          <h2 className="text-base font-bold">Tablero CRM de Asegurados y Reclamos</h2>
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-base">
+            <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
                   <th className="py-2 pr-3">Asegurado / Cédula</th>
@@ -2382,7 +2382,7 @@ export function App() {
       {globalView === 'templates' && (
         <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs">
           <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold">Plantillas Abiertas Multi-Ramo</h2>
+            <h2 className="text-base font-bold">Plantillas Abiertas Multi-Ramo</h2>
             <button
               type="button"
               onClick={() =>
@@ -2401,7 +2401,7 @@ export function App() {
                   },
                 ])
               }
-              className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-base font-semibold cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer"
             >
               + Agregar Plantilla
             </button>
@@ -2410,12 +2410,12 @@ export function App() {
             {templates.map((t) => (
               <div
                 key={t.id}
-                className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-base"
+                className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs"
               >
                 <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">
                   {t.ramo}
                 </span>
-                <div className="font-bold text-lg">{t.name}</div>
+                <div className="font-bold text-sm">{t.name}</div>
                 <p className="text-slate-500">{t.description}</p>
                 <div className="flex flex-wrap gap-1 pt-1">
                   {t.requiredDocs.map((d) => (
@@ -2436,9 +2436,9 @@ export function App() {
       {/* MODAL DE CONFIRMACIÓN DE BORRADO SEGURO */}
       {deleteTarget && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-4 space-y-3 text-base shadow-lg">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-4 space-y-3 text-xs shadow-lg">
             <div className="flex justify-between items-center">
-              <h3 className="text-lg font-bold text-red-700">Confirmar Eliminación Segura</h3>
+              <h3 className="text-sm font-bold text-red-700">Confirmar Eliminación Segura</h3>
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
@@ -2490,9 +2490,9 @@ export function App() {
       {/* MODAL PÓLIZA, ANTIGÜEDAD Y EXCLUSIONES (RF-01 A RF-04) */}
       {showPolicyModal && matchingInsured && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-xl w-full p-5 space-y-3 text-base max-h-[90vh] overflow-y-auto">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-xl w-full p-5 space-y-3 text-xs max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center">
-              <h3 className="text-lg font-bold text-slate-900">
+              <h3 className="text-sm font-bold text-slate-900">
                 Póliza, Antigüedad y Exclusiones — {matchingInsured.fullName}
               </h3>
               <button
@@ -2505,7 +2505,7 @@ export function App() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-lg text-slate-500 mb-0.5">
+                <label className="block text-[11px] text-slate-500 mb-0.5">
                   Antigüedad en Póliza (RF-02)
                 </label>
                 <input
@@ -2517,7 +2517,7 @@ export function App() {
                 />
               </div>
               <div>
-                <label className="block text-lg text-slate-500 mb-0.5">
+                <label className="block text-[11px] text-slate-500 mb-0.5">
                   Procedencia de otra Cía. (RF-02)
                 </label>
                 <input
@@ -2529,7 +2529,7 @@ export function App() {
                 />
               </div>
               <div>
-                <label className="block text-lg text-slate-500 mb-0.5">
+                <label className="block text-[11px] text-slate-500 mb-0.5">
                   Ref. Planilla de Emisión (RF-01)
                 </label>
                 <input
@@ -2541,7 +2541,7 @@ export function App() {
                 />
               </div>
               <div>
-                <label className="block text-lg text-slate-500 mb-0.5">
+                <label className="block text-[11px] text-slate-500 mb-0.5">
                   N° Póliza Emitida (RF-01)
                 </label>
                 <input
@@ -2695,9 +2695,9 @@ export function App() {
       {/* MODAL CONFIGURACIÓN MOTOR OCR */}
       {showSettings && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-4 space-y-3 text-base">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-4 space-y-3 text-xs">
             <div className="flex justify-between items-center">
-              <h3 className="text-lg font-bold">Preferencia de Motor OCR Gratuito</h3>
+              <h3 className="text-sm font-bold">Preferencia de Motor OCR Gratuito</h3>
               <button
                 type="button"
                 onClick={() => setShowSettings(false)}
