@@ -145,6 +145,7 @@ const DEMO_SAMPLE_DOCS: ExtractedDocument[] = [
 export function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const addMoreInputRef = useRef<HTMLInputElement | null>(null);
+  const diagnosisTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [bcvRate, setBcvRate] = useState<number>(64.5);
   const [globalView, setGlobalView] = useState<'main' | 'crm' | 'templates'>('main');
@@ -249,6 +250,13 @@ export function App() {
     () => cases.find((c) => c.id === activeCaseId) ?? cases[0] ?? null,
     [cases, activeCaseId],
   );
+
+  useEffect(() => {
+    const el = diagnosisTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [activeCase?.id, activeCase?.diagnosisOrReason, stageMode, globalView]);
 
   const matchingInsured = useMemo(() => {
     if (!activeCase?.cedulaRif) return null;
@@ -1180,15 +1188,19 @@ export function App() {
                         </span>
                       </div>
                       <textarea
-                        rows={2}
+                        ref={diagnosisTextareaRef}
+                        rows={1}
                         value={activeCase.diagnosisOrReason}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const el = e.currentTarget;
+                          el.style.height = 'auto';
+                          el.style.height = `${el.scrollHeight}px`;
                           void updateActiveCase((c) => ({
                             ...c,
                             diagnosisOrReason: e.target.value,
-                          }))
-                        }
-                        className="w-full font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5"
+                          }));
+                        }}
+                        className="w-full font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 min-h-[56px] leading-relaxed overflow-hidden resize-none"
                       />
                       <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
                         <div

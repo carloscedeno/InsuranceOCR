@@ -41,7 +41,7 @@ export function AppSidebar({
   onOpenPrivacy,
 }: AppSidebarProps) {
   return (
-    <aside className="w-full lg:w-64 shrink-0 bg-[#0B1120] text-slate-200 border-b lg:border-b-0 lg:border-r border-slate-800/80 flex flex-col justify-between">
+    <aside className="w-full lg:w-64 lg:sticky lg:top-0 lg:h-screen shrink-0 bg-[#0B1120] text-slate-200 border-b lg:border-b-0 lg:border-r border-slate-800/80 flex flex-col justify-between">
       <div className="p-3.5 space-y-4">
         {/* Marca + Estado */}
         <div className="flex items-center justify-between gap-2 px-1">
