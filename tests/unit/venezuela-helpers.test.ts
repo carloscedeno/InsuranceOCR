@@ -23,6 +23,7 @@ import {
   extractAmountsFromText,
   extractCedulaFromText,
 } from '../../src/core/parser-fallback';
+import { VENEZUELA_INSURERS, filterInsurers } from '../../src/core/venezuela-insurers';
 
 describe('venezuela-helpers y parser-fallback (Core puro)', () => {
   it('normaliza cédulas con puntos, espacios y RIF jurídico venezolano', () => {
@@ -439,5 +440,12 @@ describe('venezuela-helpers y parser-fallback (Core puro)', () => {
     expect(comms.emailSubject).toContain('Carta Aval');
     expect(comms.emailSubject).toContain('TK-99');
     expect(comms.reconsiderationLetter).toContain('Reconsideración');
+  });
+
+  it('filtra aseguradoras venezolanas por subcadena e insensible a acentos (filterInsurers)', () => {
+    expect(filterInsurers('map')).toContain('Mapfre La Seguridad');
+    expect(filterInsurers('piramide')).toContain('Seguros Pirámide');
+    expect(filterInsurers('mercantil')).toEqual(['Seguros Mercantil']);
+    expect(filterInsurers('')).toHaveLength(VENEZUELA_INSURERS.length);
   });
 });

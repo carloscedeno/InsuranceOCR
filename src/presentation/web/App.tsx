@@ -47,6 +47,7 @@ import { prepareFileForOcr } from './image-utils';
 import { AppSidebar } from './components/layout/AppSidebar';
 import { TopBar } from './components/layout/TopBar';
 import { GlobalModals, type DeleteTarget } from './components/modals/GlobalModals';
+import { InsurerCombobox } from './components/ui/InsurerCombobox';
 
 const DOCUMENT_CATEGORIES: DocumentCategory[] = [
   'Cédula de Identidad',
@@ -812,12 +813,10 @@ export function App() {
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <input
-                        type="text"
+                      <InsurerCombobox
                         value={quickInsurerInput}
-                        onChange={(e) => setQuickInsurerInput(e.target.value)}
-                        placeholder="Aseguradora (ej. Mercantil)"
-                        className="bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 text-xs"
+                        onChange={setQuickInsurerInput}
+                        className="w-56"
                       />
                       <button
                         type="button"
@@ -849,6 +848,15 @@ export function App() {
                           <option value="Automóvil">Automóvil</option>
                           <option value="Patrimonial / Pólizas">Patrimonial / Pólizas</option>
                         </select>
+
+                        <InsurerCombobox
+                          value={activeCase.insurer}
+                          onChange={(val) =>
+                            void updateActiveCase((c) => ({ ...c, insurer: val }))
+                          }
+                          className="w-48"
+                          placeholder="Aseguradora..."
+                        />
 
                         {/* Toggle segmentado Reembolso | Carta Aval */}
                         <div className="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200/80">
@@ -1135,6 +1143,28 @@ export function App() {
                       </div>
                     </div>
                   )}
+
+                  {/* ALERTA SUGERIDA DE CUADRO DE PÓLIZA PARA CRM */}
+                  {!activeCase.documents.some((d) =>
+                    /cuadro|p[oó]liza/i.test(`${d.filename} ${d.diagnosisOrDetail}`),
+                  ) &&
+                    !matchingInsured?.issuedPolicyRef && (
+                      <div className="bg-indigo-50/70 border border-indigo-200/80 rounded-lg px-3 py-2 text-[11px] text-indigo-950 flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          <strong>Sugerencia CRM:</strong> aún no tienes el{' '}
+                          <strong>Cuadro de Póliza</strong> de este asegurado. Súbelo para completar
+                          su ficha (vigencia, suma asegurada y exclusiones).
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isProcessing}
+                          onClick={() => addMoreInputRef.current?.click()}
+                          className="px-2.5 py-1 rounded-md bg-indigo-600 text-white font-semibold hover:bg-indigo-700 transition cursor-pointer shrink-0"
+                        >
+                          + Subir Cuadro de Póliza
+                        </button>
+                      </div>
+                    )}
 
                   {/* 4 TARJETAS DE PARÁMETROS BÁSICOS */}
                   <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
