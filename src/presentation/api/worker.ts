@@ -5,6 +5,7 @@ import {
   fetchCurrentBcvRate,
 } from '../../infrastructure/ocr/bcv-service';
 import { processDocumentWithFreeOcr } from '../../infrastructure/ocr/ocr-provider';
+import { extractPolicyFromDocument } from '../../infrastructure/ocr/policy-ocr-provider';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -91,6 +92,45 @@ app.post('/api/ocr/extract', async (c) => {
       }),
     );
     return c.json({ error: 'No se pudo procesar el documento en este momento' }, 500);
+  }
+});
+
+app.post('/api/ocr/extract-policy', async (c) => {
+  let body: {
+    filename?: string;
+    mimeType?: string;
+    base64Data?: string;
+    preExtractedText?: string;
+  };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'Cuerpo JSON inválido' }, 400);
+  }
+
+  if (!body.filename || !body.mimeType) {
+    return c.json({ error: 'Se requiere filename y mimeType' }, 400);
+  }
+
+  try {
+    const policy = await extractPolicyFromDocument(
+      {
+        filename: body.filename,
+        mimeType: body.mimeType,
+        base64Data: body.base64Data,
+        preExtractedText: body.preExtractedText,
+      },
+      { ai: c.env?.AI },
+    );
+    return c.json({ policy });
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: 'policy_ocr_extract_error',
+        error: err instanceof Error ? err.message : 'unknown_error',
+      }),
+    );
+    return c.json({ error: 'No se pudo leer el cuadro de póliza' }, 500);
   }
 });
 

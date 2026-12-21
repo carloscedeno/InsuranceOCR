@@ -448,4 +448,47 @@ describe('venezuela-helpers y parser-fallback (Core puro)', () => {
     expect(filterInsurers('mercantil')).toEqual(['Seguros Mercantil']);
     expect(filterInsurers('')).toHaveLength(VENEZUELA_INSURERS.length);
   });
+
+  it('pre-evalúa cobertura del siniestro contra pólizas (deducible, estado y exclusiones)', () => {
+    const doc = buildStructuredDocFromRawOcr({
+      id: 'd-pol-1',
+      filename: 'consulta.jpg',
+      mimeType: 'image/jpeg',
+      rawText: 'Informe Médico: Dolor de hombro derecho',
+      bcvRate: 900,
+      engineUsed: 'heuristic',
+    });
+    doc.category = 'Informe Médico';
+    doc.diagnosisOrDetail = 'Dolor de hombro derecho';
+
+    const alerts = evaluateCrossChecks([doc], 'Salud / HCM', undefined, {
+      caseTotalUsd: 120,
+      policies: [
+        {
+          id: 'pol-1',
+          insuredId: 'ins-1',
+          insurer: 'Seguros Mercantil',
+          ramo: 'Salud / HCM',
+          policyNumber: 'POL-100',
+          insuredSumUsd: 50000,
+          deductibleUsd: 500,
+          status: 'Vigente',
+          exclusions: [{ id: 'ex-p1', condition: 'Hombro', type: 'Permanente' }],
+        },
+        {
+          id: 'pol-2',
+          insuredId: 'ins-1',
+          insurer: 'Mapfre La Seguridad',
+          ramo: 'Salud / HCM',
+          policyNumber: 'POL-200',
+          status: 'Vencida',
+          exclusions: [],
+        },
+      ],
+    });
+
+    expect(alerts.some((a) => a.type === 'warning' && a.title.includes('deducible'))).toBe(true);
+    expect(alerts.some((a) => a.type === 'warning' && a.title.includes('Vencida'))).toBe(true);
+    expect(alerts.some((a) => a.type === 'warning' && a.title.includes('Exclusión permanente'))).toBe(true);
+  });
 });

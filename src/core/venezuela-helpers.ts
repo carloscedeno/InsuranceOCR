@@ -4,6 +4,7 @@ import type {
   DocumentCategory,
   ExclusionItem,
   ExtractedDocument,
+  PolicyRecord,
   RamoType,
 } from '../shared/schemas';
 import { getTemplateForRamo, type RamoTemplate } from './templates';
@@ -326,6 +327,8 @@ export function evaluateCrossChecks(
     referenceDate?: Date;
     caseType?: 'Reembolso' | 'Carta Aval';
     exclusions?: ExclusionItem[];
+    policies?: PolicyRecord[];
+    caseTotalUsd?: number;
   },
 ): CrossCheckAlert[] {
   const alerts: CrossCheckAlert[] = [];
@@ -544,10 +547,14 @@ export function evaluateCrossChecks(
     }
   }
 
-  // 5c. Exclusiones de póliza (RF-04)
-  if (assignedIdentities?.exclusions && assignedIdentities.exclusions.length > 0) {
+  // 5c. Exclusiones de póliza (RF-04) + Pre-análisis contra Pólizas del Asegurado
+  const combinedExclusions: ExclusionItem[] = [
+    ...(assignedIdentities?.exclusions ?? []),
+    ...(assignedIdentities?.policies ?? []).flatMap((p) => p.exclusions ?? []),
+  ];
+  if (combinedExclusions.length > 0) {
     const caseClinicalText = `${medicalGuidanceText} ${docs.map((d) => d.diagnosisOrDetail).join(' ')}`.toLowerCase();
-    for (const excl of assignedIdentities.exclusions) {
+    for (const excl of combinedExclusions) {
       const condLower = excl.condition.trim().toLowerCase();
       if (!condLower) continue;
       const matchesCase = caseClinicalText.includes(condLower);
@@ -570,6 +577,57 @@ export function evaluateCrossChecks(
             excl.type === 'Temporal' && excl.endDate
               ? `Vigente hasta ${excl.endDate}. Verifica si el diagnóstico actual guarda relación antes de someter.`
               : 'Verifica si el diagnóstico o procedimiento actual está cubierto o excluido en la póliza.',
+        });
+      }
+    }
+  }
+
+  // 5c-bis. Pre-evaluación IA contra pólizas activas (vigencia, deducible, suma asegurada)
+  const matchingPolicies = (assignedIdentities?.policies ?? []).filter((p) => p.ramo === ramo);
+  const policiesToCheck =
+    matchingPolicies.length > 0 ? matchingPolicies : (assignedIdentities?.policies ?? []);
+  if (policiesToCheck.length > 0) {
+    const claimUsd = assignedIdentities?.caseTotalUsd ?? 0;
+    for (const pol of policiesToCheck) {
+      const polLabel = `${pol.insurer}${pol.policyNumber ? ` · ${pol.policyNumber}` : ''}`;
+      if (pol.status === 'Vencida' || pol.status === 'Suspendida') {
+        alerts.push({
+          type: 'warning',
+          title: `Póliza en estado ${pol.status} (${polLabel})`,
+          detail: 'Verifica vigencia o recibos de prima antes de someter el siniestro ante la aseguradora.',
+        });
+      } else if (
+        pol.deductibleUsd !== undefined &&
+        pol.deductibleUsd > 0 &&
+        claimUsd > 0 &&
+        claimUsd <= pol.deductibleUsd
+      ) {
+        alerts.push({
+          type: 'warning',
+          title: `Monto reclamado (${formatUsd(claimUsd)}) no supera el deducible (${formatUsd(pol.deductibleUsd)})`,
+          detail: `Según la póliza ${polLabel}, este trámite podría no generar reembolso neto por estar dentro del deducible.`,
+        });
+      } else if (
+        pol.insuredSumUsd !== undefined &&
+        pol.insuredSumUsd > 0 &&
+        claimUsd > pol.insuredSumUsd
+      ) {
+        alerts.push({
+          type: 'warning',
+          title: `Monto reclamado (${formatUsd(claimUsd)}) supera la suma asegurada (${formatUsd(pol.insuredSumUsd)})`,
+          detail: `Revisa topes y sublímites de la póliza ${polLabel} antes de comprometer expectativa de pago con el cliente.`,
+        });
+      } else {
+        alerts.push({
+          type: 'success',
+          title: `Póliza ${pol.status}: ${polLabel}`,
+          detail: [
+            pol.insuredSumUsd ? `Suma: ${formatUsd(pol.insuredSumUsd)}` : '',
+            pol.deductibleUsd ? `Deducible: ${formatUsd(pol.deductibleUsd)}` : '',
+            pol.renewalDate ? `Renueva: ${pol.renewalDate}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ') || 'Cobertura base compatible para el ramo del siniestro.',
         });
       }
     }

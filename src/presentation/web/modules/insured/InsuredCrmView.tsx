@@ -31,6 +31,7 @@ interface InsuredCrmViewProps {
   onDeletePolicy: (policyId: string) => Promise<void>;
   onOpenClaim: (caseId: string) => void;
   onUploadForInsured: (files: FileList, insured: InsuredRecord) => Promise<void>;
+  onUploadPolicySchedule: (file: File, insured: InsuredRecord) => Promise<void>;
 }
 
 function isPolicyNearRenewal(policy: PolicyRecord): boolean {
@@ -56,8 +57,10 @@ export function InsuredCrmView({
   onDeletePolicy,
   onOpenClaim,
   onUploadForInsured,
+  onUploadPolicySchedule,
 }: InsuredCrmViewProps) {
   const claimUploadRef = useRef<HTMLInputElement | null>(null);
+  const policyUploadRef = useRef<HTMLInputElement | null>(null);
 
   const [selectedInsuredId, setSelectedInsuredId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<InsuredDetailTab>('profile');
@@ -266,6 +269,21 @@ export function InsuredCrmView({
               </button>
             </div>
           </div>
+
+          {/* Input oculto dedicado para leer Cuadro de Póliza con OCR + IA */}
+          <input
+            ref={policyUploadRef}
+            type="file"
+            accept="image/*,.pdf,.txt"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) {
+                void onUploadPolicySchedule(f, selectedInsured);
+                e.target.value = '';
+              }
+            }}
+          />
 
           {/* Tabs de la Ficha del Asegurado */}
           <div className="flex items-center gap-5 overflow-x-auto whitespace-nowrap border-b border-slate-200">
@@ -518,21 +536,31 @@ export function InsuredCrmView({
           {/* TAB 2: PÓLIZAS Y EXCLUSIONES */}
           {detailTab === 'policies' && (
             <div className="space-y-4 text-xs">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-slate-600">
-                  Registra todas las pólizas activas de este asegurado (HCM, Auto, Patrimonial) y sus exclusiones.
+                  Sube el <strong>Cuadro de Póliza (PDF o foto)</strong> para que la IA extraiga coberturas, deducible, suma asegurada y exclusiones automáticamente.
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPolInsurer(selectedInsured.defaultInsurer || 'Seguros Mercantil');
-                    setPolRamo(selectedInsured.primaryRamo || 'Salud / HCM');
-                    setShowNewPolicyForm((prev) => !prev);
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 cursor-pointer shrink-0"
-                >
-                  {showNewPolicyForm ? 'Cancelar' : '+ Nueva Póliza'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => policyUploadRef.current?.click()}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    {isProcessing ? 'Leyendo con IA...' : '+ Subir Cuadro de Póliza (OCR)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPolInsurer(selectedInsured.defaultInsurer || 'Seguros Mercantil');
+                      setPolRamo(selectedInsured.primaryRamo || 'Salud / HCM');
+                      setShowNewPolicyForm((prev) => !prev);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 font-semibold hover:bg-slate-200 cursor-pointer"
+                  >
+                    {showNewPolicyForm ? 'Cancelar' : '+ Manual'}
+                  </button>
+                </div>
               </div>
 
               {showNewPolicyForm && (
@@ -951,25 +979,51 @@ export function InsuredCrmView({
           {/* TAB 4: DOCUMENTOS PERMANENTES */}
           {detailTab === 'docs' && (
             <div className="space-y-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-slate-600">
                   Cédulas, Cuadros de Póliza y Planillas de Emisión vinculados a este asegurado.
                 </span>
                 <button
                   type="button"
                   disabled={isProcessing}
-                  onClick={() => claimUploadRef.current?.click()}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 cursor-pointer"
+                  onClick={() => policyUploadRef.current?.click()}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
                 >
-                  + Subir Documento Permanente
+                  {isProcessing ? 'Leyendo Cuadro con IA...' : '+ Subir Cuadro de Póliza (OCR)'}
                 </button>
               </div>
-              {permanentDocs.length === 0 ? (
+              {permanentDocs.length === 0 &&
+              insPolicies.filter((p) => p.policySchedulePath || p.policyNumber).length === 0 ? (
                 <div className="bg-slate-50 border border-dashed border-slate-300 rounded-xl p-5 text-center text-slate-500">
-                  Aún no hay Cédula o Cuadro de Póliza guardado para este asegurado.
+                  Aún no hay Cédula o Cuadro de Póliza guardado para este asegurado. Usa el botón de arriba para leerlo con IA.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {insPolicies
+                    .filter((p) => p.policySchedulePath || p.policyNumber)
+                    .map((pol) => (
+                      <div
+                        key={`pol-doc-${pol.id}`}
+                        className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-indigo-950 truncate">
+                            Cuadro de Póliza · {pol.insurer}
+                          </div>
+                          <div className="text-[11px] text-indigo-700 truncate font-mono">
+                            {pol.policyNumber || pol.ramo}
+                            {pol.renewalDate ? ` · Renueva: ${pol.renewalDate}` : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setDetailTab('policies')}
+                          className="px-2.5 py-1 rounded bg-white border border-indigo-200 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer shrink-0"
+                        >
+                          Ver póliza
+                        </button>
+                      </div>
+                    ))}
                   {permanentDocs.map((doc) => (
                     <div
                       key={doc.id}

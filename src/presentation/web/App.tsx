@@ -587,6 +587,147 @@ export function App() {
     }
   }
 
+  async function handleUploadPolicySchedule(file: File, insured: InsuredRecord) {
+    setIsProcessing(true);
+    setProgressLabel(`Leyendo Cuadro de Póliza (${file.name}) con IA...`);
+    try {
+      const storagePath = supabaseStatus.schemaReady
+        ? await uploadFileToSupabaseStorage(file, insured.id)
+        : undefined;
+      const preparedPages = await prepareFileForOcr(file);
+      const combinedText = preparedPages
+        .map((p) => p.preExtractedText?.trim())
+        .filter(Boolean)
+        .join('\n\n');
+      const firstPage = preparedPages[0];
+
+      const res = await fetch('/api/ocr/extract-policy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filename: file.name,
+          mimeType: firstPage?.mimeType ?? (file.type || 'application/pdf'),
+          base64Data: combinedText ? undefined : firstPage?.base64Data,
+          preExtractedText: combinedText || undefined,
+        }),
+      });
+      if (!res.ok) {
+        notify('No se pudo leer el Cuadro de Póliza. Intenta de nuevo.');
+        return;
+      }
+
+      const json = (await res.json()) as {
+        policy: {
+          insurer: string;
+          ramo: RamoType;
+          policyNumber?: string;
+          insuredSumUsd?: number;
+          deductibleUsd?: number;
+          paymentFrequency?: PolicyRecord['paymentFrequency'];
+          startDate?: string;
+          renewalDate?: string;
+          seniority?: string;
+          previousInsurer?: string;
+          coverages: string[];
+          exclusions: ExclusionItem[];
+          dependents: InsuredRecord['dependents'];
+          vehicleOrAssetInfo?: string;
+          summaryNotes?: string;
+        };
+      };
+      const ext = json.policy;
+      const notesParts = [
+        ext.vehicleOrAssetInfo ? `Bien/Vehículo: ${ext.vehicleOrAssetInfo}` : '',
+        ext.coverages.length > 0 ? `Coberturas: ${ext.coverages.join(', ')}` : '',
+        ext.summaryNotes ?? '',
+      ].filter(Boolean);
+
+      const newPolicy: PolicyRecord = {
+        id: crypto.randomUUID(),
+        insuredId: insured.id,
+        insurer: ext.insurer !== 'Por asignar' ? ext.insurer : insured.defaultInsurer,
+        ramo: ext.ramo || insured.primaryRamo,
+        policyNumber: ext.policyNumber,
+        insuredSumUsd: ext.insuredSumUsd,
+        deductibleUsd: ext.deductibleUsd,
+        paymentFrequency: ext.paymentFrequency ?? 'Anual',
+        startDate: ext.startDate,
+        renewalDate: ext.renewalDate,
+        status: 'Vigente',
+        seniority: ext.seniority,
+        previousInsurer: ext.previousInsurer,
+        policySchedulePath: storagePath ?? file.name,
+        exclusions: ext.exclusions ?? [],
+        notes: notesParts.join(' | ') || undefined,
+      };
+
+      let savedPolicy = newPolicy;
+      if (supabaseStatus.schemaReady) {
+        const dbPol = await savePolicyToSupabase(newPolicy);
+        if (dbPol) savedPolicy = dbPol;
+      }
+      setPolicies((prev) => [savedPolicy, ...prev]);
+
+      // Sincronizar nuevas exclusiones / dependientes en el asegurado
+      const existingConds = new Set(
+        (insured.exclusions ?? []).map((e) => e.condition.trim().toLowerCase()),
+      );
+      const mergedExclusions = [
+        ...(insured.exclusions ?? []),
+        ...(ext.exclusions ?? []).filter((e) => !existingConds.has(e.condition.trim().toLowerCase())),
+      ];
+      const existingDeps = new Set(
+        (insured.dependents ?? []).map((d) => d.fullName.trim().toLowerCase()),
+      );
+      const mergedDependents = [
+        ...(insured.dependents ?? []),
+        ...(ext.dependents ?? []).filter((d) => !existingDeps.has(d.fullName.trim().toLowerCase())),
+      ];
+
+      const updatedInsured: InsuredRecord = {
+        ...insured,
+        defaultInsurer:
+          savedPolicy.insurer !== 'Por asignar' ? savedPolicy.insurer : insured.defaultInsurer,
+        primaryRamo: savedPolicy.ramo,
+        issuedPolicyRef: savedPolicy.policyNumber ?? insured.issuedPolicyRef,
+        seniority: savedPolicy.seniority ?? insured.seniority,
+        previousInsurer: savedPolicy.previousInsurer ?? insured.previousInsurer,
+        exclusions: mergedExclusions,
+        dependents: mergedDependents,
+      };
+      if (supabaseStatus.schemaReady) {
+        const dbIns = await registerOrUpdateInsured({
+          cedulaRif: updatedInsured.cedulaRif,
+          fullName: updatedInsured.fullName,
+          birthDate: updatedInsured.birthDate,
+          defaultInsurer: updatedInsured.defaultInsurer,
+          primaryRamo: updatedInsured.primaryRamo,
+          seniority: updatedInsured.seniority,
+          previousInsurer: updatedInsured.previousInsurer,
+          emissionFormRef: updatedInsured.emissionFormRef,
+          issuedPolicyRef: updatedInsured.issuedPolicyRef,
+          exclusions: updatedInsured.exclusions,
+          phone: updatedInsured.phone,
+          email: updatedInsured.email,
+          dependents: updatedInsured.dependents,
+          notes: updatedInsured.notes,
+        });
+        if (dbIns) {
+          setInsuredList((prev) => prev.map((i) => (i.id === dbIns.id ? dbIns : i)));
+        }
+      } else {
+        setInsuredList((prev) => prev.map((i) => (i.id === updatedInsured.id ? updatedInsured : i)));
+      }
+
+      notify(
+        `Cuadro de póliza leído con IA: ${savedPolicy.insurer} · ${savedPolicy.policyNumber || savedPolicy.ramo} (${ext.exclusions.length} exclusiones, ${ext.dependents?.length ?? 0} dependientes).`,
+      );
+    } finally {
+      setIsProcessing(false);
+      setProgressLabel('');
+    }
+  }
+
   const activeTotals = activeCase
     ? computeCaseTotals(activeCase.documents, bcvRate)
     : { totalBs: 0, totalUsd: 0 };
@@ -611,6 +752,10 @@ export function App() {
         preoperativeException: activeCase.preoperativeException,
         caseType: activeCase.caseType ?? 'Reembolso',
         exclusions: matchingInsured?.exclusions,
+        policies: matchingInsured
+          ? policies.filter((p) => p.insuredId === matchingInsured.id)
+          : [],
+        caseTotalUsd: activeTotals.totalUsd,
       })
     : [];
 
@@ -2447,6 +2592,7 @@ export function App() {
                 setQuickInsurerInput(insured.defaultInsurer);
                 await processUploadedFiles(files, false);
               }}
+              onUploadPolicySchedule={handleUploadPolicySchedule}
             />
           )}
 
