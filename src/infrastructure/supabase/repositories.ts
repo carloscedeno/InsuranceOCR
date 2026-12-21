@@ -558,3 +558,26 @@ export function onBrokerAuthChange(
     data.subscription.unsubscribe();
   };
 }
+
+/**
+ * Genera una URL temporal firmada para abrir un archivo privado del bucket `documentos`.
+ */
+export async function getSignedDocumentUrl(
+  storagePath: string,
+  expiresInSeconds = 300,
+): Promise<string | null> {
+  const supabase = getSupabaseClient();
+  if (!supabase || !storagePath || !storagePath.includes('/')) {
+    return null;
+  }
+
+  const { data, error } = await supabase.storage
+    .from('documentos')
+    .createSignedUrl(storagePath, expiresInSeconds);
+
+  if (error || !data?.signedUrl) {
+    return null;
+  }
+
+  return data.signedUrl;
+}

@@ -32,6 +32,7 @@ interface InsuredCrmViewProps {
   onOpenClaim: (caseId: string) => void;
   onUploadForInsured: (files: FileList, insured: InsuredRecord) => Promise<void>;
   onUploadPolicySchedule: (file: File, insured: InsuredRecord) => Promise<void>;
+  onOpenStorageFile: (storagePath: string) => Promise<void>;
 }
 
 function isPolicyNearRenewal(policy: PolicyRecord): boolean {
@@ -58,6 +59,7 @@ export function InsuredCrmView({
   onOpenClaim,
   onUploadForInsured,
   onUploadPolicySchedule,
+  onOpenStorageFile,
 }: InsuredCrmViewProps) {
   const claimUploadRef = useRef<HTMLInputElement | null>(null);
   const policyUploadRef = useRef<HTMLInputElement | null>(null);
@@ -206,6 +208,7 @@ export function InsuredCrmView({
       0,
     );
     const totalApprovedUsd = insCases.reduce((acc, c) => acc + (c.approvedUsd ?? 0), 0);
+    const policyScheduleDocs = insPolicies.filter((p) => p.policySchedulePath || p.policyNumber);
     const permanentDocs = insCases.flatMap((c) =>
       c.documents
         .filter(
@@ -292,7 +295,7 @@ export function InsuredCrmView({
                 ['profile', 'Perfil y Grupo Familiar'],
                 ['policies', `Pólizas y Exclusiones (${insPolicies.length})`],
                 ['claims', `Siniestros (${insCases.length})`],
-                ['docs', `Documentos Permanentes (${permanentDocs.length})`],
+                ['docs', `Documentos Permanentes (${policyScheduleDocs.length + permanentDocs.length})`],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -774,7 +777,16 @@ export function InsuredCrmView({
                             {pol.exclusions?.map((e) => e.condition).join(' · ')}
                           </div>
                         )}
-                        <div className="flex justify-end">
+                        <div className="flex items-center justify-end gap-3">
+                          {pol.policySchedulePath && (
+                            <button
+                              type="button"
+                              onClick={() => void onOpenStorageFile(pol.policySchedulePath!)}
+                              className="text-[11px] text-indigo-700 font-semibold hover:underline cursor-pointer"
+                            >
+                              Ver original
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => void onDeletePolicy(pol.id)}
@@ -1010,16 +1022,13 @@ export function InsuredCrmView({
                   {isProcessing ? 'Leyendo Cuadro con IA...' : '+ Subir Cuadro de Póliza (OCR)'}
                 </button>
               </div>
-              {permanentDocs.length === 0 &&
-              insPolicies.filter((p) => p.policySchedulePath || p.policyNumber).length === 0 ? (
+              {permanentDocs.length === 0 && policyScheduleDocs.length === 0 ? (
                 <div className="bg-slate-50 border border-dashed border-slate-300 rounded-xl p-5 text-center text-slate-500">
                   Aún no hay Cédula o Cuadro de Póliza guardado para este asegurado. Usa el botón de arriba para leerlo con IA.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {insPolicies
-                    .filter((p) => p.policySchedulePath || p.policyNumber)
-                    .map((pol) => (
+                  {policyScheduleDocs.map((pol) => (
                       <div
                         key={`pol-doc-${pol.id}`}
                         className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 flex items-center justify-between gap-2"
@@ -1033,13 +1042,24 @@ export function InsuredCrmView({
                             {pol.renewalDate ? ` · Renueva: ${pol.renewalDate}` : ''}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setDetailTab('policies')}
-                          className="px-2.5 py-1 rounded bg-white border border-indigo-200 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer shrink-0"
-                        >
-                          Ver póliza
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {pol.policySchedulePath && (
+                            <button
+                              type="button"
+                              onClick={() => void onOpenStorageFile(pol.policySchedulePath!)}
+                              className="px-2.5 py-1 rounded bg-indigo-600 text-[11px] font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+                            >
+                              Ver original
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setDetailTab('policies')}
+                            className="px-2.5 py-1 rounded bg-white border border-indigo-200 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                          >
+                            Ver póliza
+                          </button>
+                        </div>
                       </div>
                     ))}
                   {permanentDocs.map((doc) => (
@@ -1053,13 +1073,24 @@ export function InsuredCrmView({
                           {doc.category} {doc.date ? `· ${doc.date}` : ''}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onOpenClaim(doc.caseId)}
-                        className="px-2.5 py-1 rounded bg-white border border-slate-200 text-[11px] font-semibold text-blue-700 hover:bg-blue-50 cursor-pointer shrink-0"
-                      >
-                        Ver
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {doc.storagePath && (
+                          <button
+                            type="button"
+                            onClick={() => void onOpenStorageFile(doc.storagePath!)}
+                            className="px-2.5 py-1 rounded bg-indigo-600 text-[11px] font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+                          >
+                            Ver original
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onOpenClaim(doc.caseId)}
+                          className="px-2.5 py-1 rounded bg-white border border-slate-200 text-[11px] font-semibold text-blue-700 hover:bg-blue-50 cursor-pointer"
+                        >
+                          Ver
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

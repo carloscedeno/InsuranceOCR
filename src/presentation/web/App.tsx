@@ -34,6 +34,7 @@ import {
   deleteDocumentFromSupabase,
   deletePolicyFromSupabase,
   getCurrentBrokerSession,
+  getSignedDocumentUrl,
   listCasesFromSupabase,
   listInsuredFromSupabase,
   listPoliciesFromSupabase,
@@ -2593,6 +2594,14 @@ export function App() {
                 await processUploadedFiles(files, false);
               }}
               onUploadPolicySchedule={handleUploadPolicySchedule}
+              onOpenStorageFile={async (storagePath) => {
+                const url = await getSignedDocumentUrl(storagePath);
+                if (url) {
+                  window.open(url, '_blank', 'noopener,noreferrer');
+                } else {
+                  notify('No se pudo abrir el archivo original (verifica que esté guardado en Supabase Storage).');
+                }
+              }}
             />
           )}
 
