@@ -24,6 +24,10 @@ import {
   extractCedulaFromText,
 } from '../../src/core/parser-fallback';
 import { VENEZUELA_INSURERS, filterInsurers } from '../../src/core/venezuela-insurers';
+import {
+  PolicyOcrExtractionSchema,
+  buildHeuristicPolicyFallback,
+} from '../../src/infrastructure/ocr/policy-ocr-provider';
 
 describe('venezuela-helpers y parser-fallback (Core puro)', () => {
   it('normaliza cédulas con puntos, espacios y RIF jurídico venezolano', () => {
@@ -490,5 +494,37 @@ describe('venezuela-helpers y parser-fallback (Core puro)', () => {
     expect(alerts.some((a) => a.type === 'warning' && a.title.includes('deducible'))).toBe(true);
     expect(alerts.some((a) => a.type === 'warning' && a.title.includes('Vencida'))).toBe(true);
     expect(alerts.some((a) => a.type === 'warning' && a.title.includes('Exclusión permanente'))).toBe(true);
+  });
+
+  it('parsea cuadro de póliza venezolano (HCAP, suma 100,000.00, vigencia, trimestral y anexos de exclusión)', () => {
+    const aiParsed = PolicyOcrExtractionSchema.parse({
+      insurer: 'Seguros La Internacional',
+      ramo: 'SALUD INDIVIDUAL',
+      policyNumber: 'HCAP-150102-23015',
+      insuredSumUsd: '100,000.00',
+      deductibleUsd: '2,500.00',
+      paymentFrequency: 'TRIMESTRAL',
+      startDate: '13/07/2026',
+      renewalDate: '13/07/2027',
+      exclusions: [{ condition: 'Anexo A-950146', type: 'PERMANENTE' }],
+      dependents: [{ fullName: 'CARLOS ISRAEL CEDEÑO', cedulaRif: 'V-19560012-0', relationship: '0005 HIJO' }],
+    });
+    expect(aiParsed.insuredSumUsd).toBe(100000);
+    expect(aiParsed.deductibleUsd).toBe(2500);
+    expect(aiParsed.paymentFrequency).toBe('Trimestral');
+    expect(aiParsed.dependents[0]?.relationship).toBe('Hijo/a');
+    expect(aiParsed.exclusions[0]?.type).toBe('Permanente');
+
+    const fallback = buildHeuristicPolicyFallback(
+      `LA INTERNACIONAL DE SEGUROS\nN° de Póliza: HCAP-150102-23015\nVIGENCIA DE LA PÓLIZA\nDesde 13/07/2026 a las 12:00m Hasta: 13/07/2027 a las 12:00m\nForma Pago de Prima: TRIMESTRAL\n0076-001-HOSPITALIZACIÓN Y CIRUGÍA 100,000.00 0.00 2,500.00\nA-950146 ANEXO DE EXCLUSION, A-95249 EXCLUSIONES TEMPORALES, A-925248 PLAZO DE ESPERA`,
+      'Cuadro_Poliza_Salud.pdf',
+    );
+    expect(fallback.insurer).toBe('Seguros La Internacional');
+    expect(fallback.policyNumber).toBe('HCAP-150102-23015');
+    expect(fallback.startDate).toBe('13/07/2026');
+    expect(fallback.renewalDate).toBe('13/07/2027');
+    expect(fallback.paymentFrequency).toBe('Trimestral');
+    expect(fallback.insuredSumUsd).toBe(100000);
+    expect(fallback.exclusions.length).toBeGreaterThanOrEqual(2);
   });
 });

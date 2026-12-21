@@ -754,8 +754,26 @@ export function InsuredCrmView({
                           {pol.deductibleUsd !== undefined && (
                             <span>Deducible: {formatUsd(pol.deductibleUsd)}</span>
                           )}
-                          {pol.renewalDate && <span>Renueva: {pol.renewalDate}</span>}
+                          {pol.paymentFrequency && (
+                            <span className="font-sans">Pago: {pol.paymentFrequency}</span>
+                          )}
+                          {(pol.startDate || pol.renewalDate) && (
+                            <span>
+                              Vigencia: {pol.startDate || '?'} → {pol.renewalDate || '?'}
+                            </span>
+                          )}
                         </div>
+                        {pol.notes && (
+                          <div className="text-[11px] text-slate-500 line-clamp-3 leading-relaxed">
+                            {pol.notes}
+                          </div>
+                        )}
+                        {(pol.exclusions?.length ?? 0) > 0 && (
+                          <div className="text-[11px] text-amber-800 bg-amber-50/80 border border-amber-200/70 rounded px-2 py-1">
+                            <strong>Exclusiones ({pol.exclusions?.length}):</strong>{' '}
+                            {pol.exclusions?.map((e) => e.condition).join(' · ')}
+                          </div>
+                        )}
                         <div className="flex justify-end">
                           <button
                             type="button"
