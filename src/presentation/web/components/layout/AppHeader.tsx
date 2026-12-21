@@ -55,7 +55,7 @@ export function AppHeader({
   ];
 
   return (
-    <header className="bg-white border border-slate-200/90 rounded-xl px-3.5 h-14 flex items-center justify-between gap-2 shadow-xs">
+    <header className="bg-white border border-slate-200/90 rounded-xl px-3.5 h-12 flex items-center justify-between gap-3 shadow-xs">
       {/* Izquierda: Logo + Título + Estado discreto */}
       <div className="flex items-center gap-2.5 min-w-0 shrink-0">
         <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0">

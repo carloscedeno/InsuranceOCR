@@ -598,10 +598,11 @@ export function App() {
 
   return (
     <div
-      className={`max-w-6xl mx-auto px-3 sm:px-5 py-3 space-y-3 text-sm ${
+      className={`min-h-screen ${
         highContrast ? 'bg-black text-white' : 'text-slate-900'
       }`}
     >
+      <div className="max-w-6xl mx-auto px-4 py-4 space-y-4">
       <AppHeader
         globalView={globalView}
         setGlobalView={setGlobalView}
@@ -843,9 +844,9 @@ export function App() {
                 )}
 
                 {/* 2. FICHA EJECUTIVA BÁSICA */}
-                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4 shadow-xs">
-                  <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
-                    <div className="space-y-1 flex-1 min-w-[220px]">
+                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3.5 shadow-xs">
+                  <div className="flex flex-col gap-3 pb-3 border-b border-slate-100">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
                         <select
                           value={activeCase.ramo}
@@ -855,7 +856,7 @@ export function App() {
                               ramo: e.target.value as RamoType,
                             }))
                           }
-                          className="text-xs px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-semibold border border-blue-200"
+                          className="text-xs px-2 py-1 rounded-md bg-blue-50 text-blue-800 font-semibold border border-blue-200"
                         >
                           <option value="Salud / HCM">Salud / HCM</option>
                           <option value="Automóvil">Automóvil</option>
@@ -869,14 +870,14 @@ export function App() {
                               caseType: e.target.value as 'Reembolso' | 'Carta Aval',
                             }))
                           }
-                          className="bg-slate-100 border border-slate-300 rounded px-2 py-0.5 text-xs font-semibold text-slate-700"
+                          className="bg-slate-100 border border-slate-200 rounded-md px-2 py-1 text-xs font-semibold text-slate-700"
                           title="Tipo de trámite"
                         >
                           <option value="Reembolso">Reembolso</option>
                           <option value="Carta Aval">Carta Aval</option>
                         </select>
                         <span className="text-xs text-slate-500">
-                          {matchingInsured ? '✓ En Cartera de Asegurados' : 'Lectura reciente'}
+                          {matchingInsured ? '✓ En Cartera' : 'Lectura reciente'}
                         </span>
                         {matchingInsured && (
                           <button
@@ -889,7 +890,7 @@ export function App() {
                               setPolicyExclusions(matchingInsured.exclusions ?? []);
                               setShowPolicyModal(true);
                             }}
-                            className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold hover:bg-indigo-100 cursor-pointer"
+                            className="px-2 py-1 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 cursor-pointer"
                           >
                             Póliza y Exclusiones
                             {matchingInsured.exclusions?.length
@@ -899,7 +900,75 @@ export function App() {
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={activeCase.status}
+                          onChange={(e) =>
+                            void updateActiveCase((c) => ({
+                              ...c,
+                              status: e.target.value as CaseStatus,
+                            }))
+                          }
+                          className="bg-slate-100 border border-slate-200 rounded-md px-2.5 py-1 text-xs font-semibold"
+                        >
+                          <option value="Faltan Recaudos">Faltan Recaudos</option>
+                          <option value="En Revisión">En Revisión</option>
+                          <option value="Listo para Aseguradora">Listo para Aseguradora</option>
+                          <option value="Enviado">Enviado</option>
+                          <option value="Enviado con Documentos Pendientes">
+                            Enviado con Documentos Pendientes
+                          </option>
+                          <option value="Reconsideración">Reconsideración</option>
+                          <option value="Rechazado">Rechazado</option>
+                          <option value="Cerrado">Cerrado</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={activeCase.ticketNumber ?? ''}
+                          onChange={(e) =>
+                            void updateActiveCase((c) => ({
+                              ...c,
+                              ticketNumber: e.target.value,
+                            }))
+                          }
+                          placeholder="N° Ticket / Incidencia"
+                          className="w-40 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1 text-xs font-mono"
+                        />
+
+                        <input
+                          ref={addMoreInputRef}
+                          type="file"
+                          multiple
+                          accept="image/*,.pdf,.txt"
+                          className="hidden"
+                          onChange={(e) => {
+                            if (e.target.files) {
+                              void processUploadedFiles(e.target.files, true);
+                              e.target.value = '';
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          disabled={isProcessing}
+                          onClick={() => addMoreInputRef.current?.click()}
+                          className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                        >
+                          + Agregar foto
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget({ type: 'case', caseRecord: activeCase })}
+                          className="px-2.5 py-1 rounded-md bg-red-50 text-red-700 border border-red-200 text-xs font-semibold hover:bg-red-100 cursor-pointer"
+                          title="Eliminar este caso de forma segura"
+                        >
+                          Eliminar
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div>
                           <label className="block text-[11px] text-slate-500 mb-0.5">
                             Beneficiario / Paciente
@@ -910,7 +979,7 @@ export function App() {
                             onChange={(e) =>
                               void updateActiveCase((c) => ({ ...c, patientName: e.target.value }))
                             }
-                            className="w-full text-base font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                            className="w-full text-sm font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1.5"
                             placeholder="Nombre del paciente / asegurado"
                           />
                         </div>
@@ -924,7 +993,7 @@ export function App() {
                             onChange={(e) =>
                               void updateActiveCase((c) => ({ ...c, cedulaRif: e.target.value }))
                             }
-                            className="w-full text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded px-2 py-1.5"
+                            className="w-full text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1.5"
                             placeholder="Cédula o RIF (ej. V-18452910)"
                           />
                         </div>
@@ -933,7 +1002,7 @@ export function App() {
                       {(Boolean(activeCase.titularCedula) ||
                         Boolean(activeCase.titularName) ||
                         identityCandidates.length > 1) && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <div>
                             <label className="block text-[11px] text-slate-500 mb-0.5">
                               Tomador / Titular (Póliza)
@@ -947,7 +1016,7 @@ export function App() {
                                   titularName: e.target.value,
                                 }))
                               }
-                              className="w-full text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                              className="w-full text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1.5"
                               placeholder="Nombre del Tomador / Titular"
                             />
                           </div>
@@ -964,78 +1033,12 @@ export function App() {
                                   titularCedula: e.target.value,
                                 }))
                               }
-                              className="w-full text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                              className="w-full text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1.5"
                               placeholder="Cédula del Tomador (ej. V-13833845)"
                             />
                           </div>
                         </div>
                       )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={activeCase.status}
-                        onChange={(e) =>
-                          void updateActiveCase((c) => ({
-                            ...c,
-                            status: e.target.value as CaseStatus,
-                          }))
-                        }
-                        className="bg-slate-100 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
-                      >
-                        <option value="Faltan Recaudos">Faltan Recaudos</option>
-                        <option value="En Revisión">En Revisión</option>
-                        <option value="Listo para Aseguradora">Listo para Aseguradora</option>
-                        <option value="Enviado">Enviado</option>
-                        <option value="Enviado con Documentos Pendientes">
-                          Enviado con Documentos Pendientes
-                        </option>
-                        <option value="Reconsideración">Reconsideración</option>
-                        <option value="Rechazado">Rechazado</option>
-                        <option value="Cerrado">Cerrado</option>
-                      </select>
-                      <input
-                        type="text"
-                        value={activeCase.ticketNumber ?? ''}
-                        onChange={(e) =>
-                          void updateActiveCase((c) => ({
-                            ...c,
-                            ticketNumber: e.target.value,
-                          }))
-                        }
-                        placeholder="N° Ticket / Incidencia"
-                        className="w-44 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono"
-                      />
-
-                      <input
-                        ref={addMoreInputRef}
-                        type="file"
-                        multiple
-                        accept="image/*,.pdf,.txt"
-                        className="hidden"
-                        onChange={(e) => {
-                          if (e.target.files) {
-                            void processUploadedFiles(e.target.files, true);
-                            e.target.value = '';
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        disabled={isProcessing}
-                        onClick={() => addMoreInputRef.current?.click()}
-                        className="px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-300 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
-                      >
-                        + Agregar foto al caso
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget({ type: 'case', caseRecord: activeCase })}
-                        className="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-700 border border-red-200 text-xs font-semibold hover:bg-red-100 cursor-pointer"
-                        title="Eliminar este caso de forma segura"
-                      >
-                        Eliminar caso
-                      </button>
                     </div>
                   </div>
 
@@ -2649,6 +2652,7 @@ export function App() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
