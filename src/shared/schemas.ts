@@ -104,11 +104,51 @@ export const CartaAvalTargetSchema = z.object({
 });
 export type CartaAvalTarget = z.infer<typeof CartaAvalTargetSchema>;
 
+export const DependentItemSchema = z.object({
+  id: z.string(),
+  fullName: z.string().min(2),
+  cedulaRif: z.string().optional(),
+  relationship: z.enum(['Cónyuge', 'Hijo/a', 'Padre/Madre', 'Empleado', 'Otro']).default('Hijo/a'),
+  birthDate: z.string().optional(),
+});
+export type DependentItem = z.infer<typeof DependentItemSchema>;
+
+export const PolicyStatusSchema = z.enum([
+  'Vigente',
+  'Por Renovar',
+  'Vencida',
+  'Suspendida',
+]);
+export type PolicyStatus = z.infer<typeof PolicyStatusSchema>;
+
+export const PolicyRecordSchema = z.object({
+  id: z.string(),
+  insuredId: z.string(),
+  insurer: z.string().min(1),
+  ramo: RamoSchema.default('Salud / HCM'),
+  policyNumber: z.string().optional(),
+  insuredSumUsd: z.number().nonnegative().optional(),
+  deductibleUsd: z.number().nonnegative().optional(),
+  paymentFrequency: z.enum(['Anual', 'Semestral', 'Trimestral', 'Mensual']).default('Anual').optional(),
+  startDate: z.string().optional(),
+  renewalDate: z.string().optional(),
+  status: PolicyStatusSchema.default('Vigente'),
+  seniority: z.string().optional(),
+  previousInsurer: z.string().optional(),
+  policySchedulePath: z.string().optional(),
+  exclusions: z.array(ExclusionItemSchema).default([]).optional(),
+  notes: z.string().optional(),
+  createdAt: z.string().optional(),
+});
+export type PolicyRecord = z.infer<typeof PolicyRecordSchema>;
+
 export const InsuredRecordSchema = z.object({
   id: z.string(),
   cedulaRif: z.string().min(3),
   fullName: z.string().min(2),
   birthDate: z.string().optional(),
+  phone: z.string().optional(),
+  email: z.string().optional(),
   defaultInsurer: z.string().default('Por asignar'),
   primaryRamo: RamoSchema.default('Salud / HCM'),
   seniority: z.string().optional(),
@@ -116,6 +156,8 @@ export const InsuredRecordSchema = z.object({
   emissionFormRef: z.string().optional(),
   issuedPolicyRef: z.string().optional(),
   exclusions: z.array(ExclusionItemSchema).default([]).optional(),
+  dependents: z.array(DependentItemSchema).default([]).optional(),
+  notes: z.string().optional(),
   createdAt: z.string().optional(),
 });
 export type InsuredRecord = z.infer<typeof InsuredRecordSchema>;
@@ -123,6 +165,7 @@ export type InsuredRecord = z.infer<typeof InsuredRecordSchema>;
 export const CaseRecordSchema = z.object({
   id: z.string(),
   insuredId: z.string().nullable().optional(),
+  policyId: z.string().nullable().optional(),
   patientName: z.string(),
   cedulaRif: z.string(),
   titularName: z.string().optional(),
@@ -133,6 +176,7 @@ export const CaseRecordSchema = z.object({
   centerOrDoctor: z.string(),
   diagnosisOrReason: z.string(),
   bcvRate: z.number().positive(),
+  approvedUsd: z.number().nonnegative().optional(),
   status: CaseStatusSchema,
   ticketNumber: z.string().optional(),
   preoperativeException: z.boolean().default(false).optional(),

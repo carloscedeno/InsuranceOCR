@@ -8,6 +8,7 @@ import type {
   ExtractedDocument,
   InsuredRecord,
   OcrEngineMode,
+  PolicyRecord,
   RamoType,
 } from '../../shared/schemas';
 import { DEFAULT_TEMPLATES, type RamoTemplate } from '../../core/templates';
@@ -31,12 +32,15 @@ import {
   checkSupabaseHealth,
   deleteCaseFromSupabase,
   deleteDocumentFromSupabase,
+  deletePolicyFromSupabase,
   getCurrentBrokerSession,
   listCasesFromSupabase,
   listInsuredFromSupabase,
+  listPoliciesFromSupabase,
   onBrokerAuthChange,
   registerOrUpdateInsured,
   saveCaseToSupabase,
+  savePolicyToSupabase,
   uploadFileToSupabaseStorage,
   type BrokerSessionInfo,
   type SupabaseSyncStatus,
@@ -48,6 +52,7 @@ import { AppSidebar } from './components/layout/AppSidebar';
 import { TopBar } from './components/layout/TopBar';
 import { GlobalModals, type DeleteTarget } from './components/modals/GlobalModals';
 import { InsurerCombobox } from './components/ui/InsurerCombobox';
+import { InsuredCrmView } from './modules/insured/InsuredCrmView';
 
 const DOCUMENT_CATEGORIES: DocumentCategory[] = [
   'Cédula de Identidad',
@@ -163,6 +168,7 @@ export function App() {
     schemaReady: false,
   });
   const [insuredList, setInsuredList] = useState<InsuredRecord[]>([]);
+  const [policies, setPolicies] = useState<PolicyRecord[]>([]);
   const [cases, setCases] = useState<CaseRecord[]>([]);
   const [activeCaseId, setActiveCaseId] = useState<string>('');
   const [selectedDocIdx, setSelectedDocIdx] = useState<number>(0);
@@ -217,11 +223,13 @@ export function App() {
       if (health.schemaReady) {
         const currentSession = await getCurrentBrokerSession();
         setBrokerSession(currentSession);
-        const [dbInsured, dbCases] = await Promise.all([
+        const [dbInsured, dbPolicies, dbCases] = await Promise.all([
           listInsuredFromSupabase(),
+          listPoliciesFromSupabase(),
           listCasesFromSupabase(),
         ]);
         setInsuredList(dbInsured);
+        setPolicies(dbPolicies);
         setCases(dbCases);
         if (dbCases.length > 0) {
           setActiveCaseId(dbCases[0].id);
@@ -233,11 +241,13 @@ export function App() {
     const unsubscribe = onBrokerAuthChange((nextSession) => {
       setBrokerSession(nextSession);
       void (async () => {
-        const [dbInsured, dbCases] = await Promise.all([
+        const [dbInsured, dbPolicies, dbCases] = await Promise.all([
           listInsuredFromSupabase(),
+          listPoliciesFromSupabase(),
           listCasesFromSupabase(),
         ]);
         setInsuredList(dbInsured);
+        setPolicies(dbPolicies);
         setCases(dbCases);
         setActiveCaseId(dbCases[0]?.id ?? '');
         setStageMode(dbCases.length > 0 ? 'case' : 'dropzone');
@@ -622,6 +632,7 @@ export function App() {
           setStageMode('dropzone');
         }}
         casesCount={cases.length}
+        insuredCount={insuredList.length}
         filteredCases={filteredSidebarCases}
         activeCaseId={activeCase?.id ?? ''}
         onSelectCase={(caseId) => {
@@ -2360,67 +2371,84 @@ export function App() {
             </section>
           )}
 
-          {/* TABLA CRM GLOBAL */}
-      {globalView === 'crm' && (
-        <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs">
-          <h2 className="text-base font-bold">Tablero CRM de Asegurados y Reclamos</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2 pr-3">Asegurado / Cédula</th>
-                  <th className="py-2 px-3">Ramo / Aseguradora</th>
-                  <th className="py-2 px-3">Diagnóstico / Motivo</th>
-                  <th className="py-2 px-3 text-right">Total USD</th>
-                  <th className="py-2 px-3">Estatus</th>
-                  <th className="py-2 pl-3 text-right">Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {cases.map((c) => {
-                  const t = computeCaseTotals(c.documents, bcvRate);
-                  return (
-                    <tr key={c.id} className="border-b border-slate-100 hover:bg-slate-50">
-                      <td className="py-2.5 pr-3">
-                        <div className="font-bold">{c.patientName}</div>
-                        <div className="font-mono text-slate-500">{c.cedulaRif}</div>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        {c.ramo} · <span className="text-slate-500">{c.insurer}</span>
-                      </td>
-                      <td className="py-2.5 px-3">{c.diagnosisOrReason}</td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold">
-                        {formatUsd(t.totalUsd)}
-                      </td>
-                      <td className="py-2.5 px-3">{c.status}</td>
-                      <td className="py-2.5 pl-3 text-right space-x-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveCaseId(c.id);
-                            setStageMode('case');
-                            setGlobalView('main');
-                          }}
-                          className="px-2.5 py-1 rounded bg-blue-600 text-white font-semibold cursor-pointer"
-                        >
-                          Abrir
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget({ type: 'case', caseRecord: c })}
-                          className="px-2.5 py-1 rounded bg-red-50 text-red-700 border border-red-200 font-semibold hover:bg-red-100 cursor-pointer"
-                        >
-                          Borrar
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+          {/* CARTERA DE ASEGURADOS (CRM) */}
+          {globalView === 'crm' && (
+            <InsuredCrmView
+              insuredList={insuredList}
+              policies={policies}
+              cases={cases}
+              bcvRate={bcvRate}
+              isProcessing={isProcessing}
+              onSaveInsured={async (ins) => {
+                let finalRecord = ins;
+                if (supabaseStatus.schemaReady) {
+                  const saved = await registerOrUpdateInsured({
+                    cedulaRif: ins.cedulaRif,
+                    fullName: ins.fullName,
+                    birthDate: ins.birthDate,
+                    defaultInsurer: ins.defaultInsurer,
+                    primaryRamo: ins.primaryRamo,
+                    seniority: ins.seniority,
+                    previousInsurer: ins.previousInsurer,
+                    emissionFormRef: ins.emissionFormRef,
+                    issuedPolicyRef: ins.issuedPolicyRef,
+                    exclusions: ins.exclusions,
+                    phone: ins.phone,
+                    email: ins.email,
+                    dependents: ins.dependents,
+                    notes: ins.notes,
+                  });
+                  if (saved) finalRecord = saved;
+                }
+                setInsuredList((prev) => {
+                  const exists = prev.some((item) => item.id === finalRecord.id || item.cedulaRif === finalRecord.cedulaRif);
+                  return exists
+                    ? prev.map((item) =>
+                        item.id === finalRecord.id || item.cedulaRif === finalRecord.cedulaRif
+                          ? finalRecord
+                          : item,
+                      )
+                    : [finalRecord, ...prev];
+                });
+                notify(`Ficha de ${finalRecord.fullName} actualizada en Cartera.`);
+                return finalRecord;
+              }}
+              onSavePolicy={async (pol) => {
+                let finalPol = pol;
+                if (supabaseStatus.schemaReady) {
+                  const saved = await savePolicyToSupabase(pol);
+                  if (saved) finalPol = saved;
+                }
+                setPolicies((prev) => {
+                  const exists = prev.some((item) => item.id === finalPol.id);
+                  return exists
+                    ? prev.map((item) => (item.id === finalPol.id ? finalPol : item))
+                    : [finalPol, ...prev];
+                });
+                notify('Póliza guardada en la ficha del asegurado.');
+                return finalPol;
+              }}
+              onDeletePolicy={async (policyId) => {
+                if (supabaseStatus.schemaReady) {
+                  await deletePolicyFromSupabase(policyId);
+                }
+                setPolicies((prev) => prev.filter((p) => p.id !== policyId));
+                notify('Póliza eliminada de la ficha.');
+              }}
+              onOpenClaim={(caseId) => {
+                setActiveCaseId(caseId);
+                setSelectedDocIdx(0);
+                setStageMode('case');
+                setGlobalView('main');
+              }}
+              onUploadForInsured={async (files, insured) => {
+                setGlobalView('main');
+                setStageMode('dropzone');
+                setQuickInsurerInput(insured.defaultInsurer);
+                await processUploadedFiles(files, false);
+              }}
+            />
+          )}
 
       {/* PLANTILLAS ABIERTAS */}
       {globalView === 'templates' && (

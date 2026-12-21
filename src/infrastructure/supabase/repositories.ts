@@ -2,9 +2,12 @@ import type {
   CartaAvalTarget,
   CaseRecord,
   CaseStatus,
+  DependentItem,
   ExclusionItem,
   ExtractedDocument,
   InsuredRecord,
+  PolicyRecord,
+  PolicyStatus,
   RamoType,
 } from '../../shared/schemas';
 import { normalizeCedulaRif } from '../../core/venezuela-helpers';
@@ -28,6 +31,30 @@ interface DbInsuredRow {
   planilla_emision_ref: string | null;
   poliza_emitida_ref: string | null;
   exclusiones_json: ExclusionItem[] | null;
+  telefono: string | null;
+  correo: string | null;
+  dependientes_json: DependentItem[] | null;
+  notas: string | null;
+  created_at: string;
+}
+
+interface DbPolicyRow {
+  id: string;
+  asegurado_id: string;
+  aseguradora: string;
+  ramo: string | null;
+  numero_poliza: string | null;
+  suma_asegurada_usd: number | string | null;
+  deducible_usd: number | string | null;
+  frecuencia_pago: string | null;
+  fecha_inicio: string | null;
+  fecha_renovacion: string | null;
+  estatus: string | null;
+  antiguedad: string | null;
+  procedencia_otra_cia: string | null;
+  cuadro_poliza_path: string | null;
+  exclusiones_json: ExclusionItem[] | null;
+  notas: string | null;
   created_at: string;
 }
 
@@ -67,6 +94,8 @@ interface DbCaseRow {
   excepcion_preoperatoria: boolean | null;
   tipo_tramite: 'Reembolso' | 'Carta Aval' | null;
   cartas_avales_json: CartaAvalTarget[] | null;
+  poliza_id: string | null;
+  monto_aprobado_usd: number | string | null;
   created_at: string;
   documentos?: DbDocRow[];
 }
@@ -100,6 +129,8 @@ function mapDbInsuredRow(row: DbInsuredRow): InsuredRecord {
     cedulaRif: row.cedula_rif,
     fullName: row.nombre_completo,
     birthDate: row.fecha_nacimiento ?? undefined,
+    phone: row.telefono ?? undefined,
+    email: row.correo ?? undefined,
     defaultInsurer: row.aseguradora_habitual ?? 'Por asignar',
     primaryRamo: (row.ramo_principal as RamoType) ?? 'Salud / HCM',
     seniority: row.antiguedad ?? undefined,
@@ -107,8 +138,80 @@ function mapDbInsuredRow(row: DbInsuredRow): InsuredRecord {
     emissionFormRef: row.planilla_emision_ref ?? undefined,
     issuedPolicyRef: row.poliza_emitida_ref ?? undefined,
     exclusions: Array.isArray(row.exclusiones_json) ? row.exclusiones_json : [],
+    dependents: Array.isArray(row.dependientes_json) ? row.dependientes_json : [],
+    notes: row.notas ?? undefined,
     createdAt: row.created_at,
   };
+}
+
+function mapDbPolicyRow(row: DbPolicyRow): PolicyRecord {
+  return {
+    id: row.id,
+    insuredId: row.asegurado_id,
+    insurer: row.aseguradora,
+    ramo: (row.ramo as RamoType) ?? 'Salud / HCM',
+    policyNumber: row.numero_poliza ?? undefined,
+    insuredSumUsd: row.suma_asegurada_usd != null ? Number(row.suma_asegurada_usd) : undefined,
+    deductibleUsd: row.deducible_usd != null ? Number(row.deducible_usd) : undefined,
+    paymentFrequency:
+      (row.frecuencia_pago as PolicyRecord['paymentFrequency']) ?? 'Anual',
+    startDate: row.fecha_inicio ?? undefined,
+    renewalDate: row.fecha_renovacion ?? undefined,
+    status: (row.estatus as PolicyStatus) ?? 'Vigente',
+    seniority: row.antiguedad ?? undefined,
+    previousInsurer: row.procedencia_otra_cia ?? undefined,
+    policySchedulePath: row.cuadro_poliza_path ?? undefined,
+    exclusions: Array.isArray(row.exclusiones_json) ? row.exclusiones_json : [],
+    notes: row.notas ?? undefined,
+    createdAt: row.created_at,
+  };
+}
+
+export async function listPoliciesFromSupabase(): Promise<PolicyRecord[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('polizas')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error || !data) return [];
+  return (data as DbPolicyRow[]).map(mapDbPolicyRow);
+}
+
+export async function savePolicyToSupabase(policy: PolicyRecord): Promise<PolicyRecord | null> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('polizas')
+    .upsert({
+      id: policy.id,
+      asegurado_id: policy.insuredId,
+      aseguradora: policy.insurer.trim() || 'Por asignar',
+      ramo: policy.ramo,
+      numero_poliza: policy.policyNumber ?? null,
+      suma_asegurada_usd: policy.insuredSumUsd ?? null,
+      deducible_usd: policy.deductibleUsd ?? null,
+      frecuencia_pago: policy.paymentFrequency ?? 'Anual',
+      fecha_inicio: policy.startDate ?? null,
+      fecha_renovacion: policy.renewalDate ?? null,
+      estatus: policy.status,
+      antiguedad: policy.seniority ?? null,
+      procedencia_otra_cia: policy.previousInsurer ?? null,
+      cuadro_poliza_path: policy.policySchedulePath ?? null,
+      exclusiones_json: policy.exclusions ?? [],
+      notas: policy.notes ?? null,
+    })
+    .select('*')
+    .single();
+  if (error || !data) return null;
+  return mapDbPolicyRow(data as DbPolicyRow);
+}
+
+export async function deletePolicyFromSupabase(policyId: string): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return false;
+  const { error } = await supabase.from('polizas').delete().eq('id', policyId);
+  return !error;
 }
 
 export async function listInsuredFromSupabase(): Promise<InsuredRecord[]> {
@@ -136,6 +239,10 @@ export async function registerOrUpdateInsured(input: {
   emissionFormRef?: string;
   issuedPolicyRef?: string;
   exclusions?: ExclusionItem[];
+  phone?: string;
+  email?: string;
+  dependents?: DependentItem[];
+  notes?: string;
 }): Promise<InsuredRecord | null> {
   const supabase = getSupabaseClient();
   const normalized = normalizeCedulaRif(input.cedulaRif) || input.cedulaRif.trim();
@@ -153,6 +260,10 @@ export async function registerOrUpdateInsured(input: {
   if (input.emissionFormRef !== undefined) payload.planilla_emision_ref = input.emissionFormRef || null;
   if (input.issuedPolicyRef !== undefined) payload.poliza_emitida_ref = input.issuedPolicyRef || null;
   if (input.exclusions !== undefined) payload.exclusiones_json = input.exclusions;
+  if (input.phone !== undefined) payload.telefono = input.phone || null;
+  if (input.email !== undefined) payload.correo = input.email || null;
+  if (input.dependents !== undefined) payload.dependientes_json = input.dependents;
+  if (input.notes !== undefined) payload.notas = input.notes || null;
 
   const { data: existing } = await supabase
     .from('asegurados')
@@ -195,6 +306,7 @@ export async function saveCaseToSupabase(caseRecord: CaseRecord): Promise<boolea
   const { error: caseErr } = await supabase.from('casos').upsert({
     id: caseRecord.id,
     asegurado_id: caseRecord.insuredId ?? null,
+    poliza_id: caseRecord.policyId ?? null,
     paciente_nombre: caseRecord.patientName,
     cedula_rif: caseRecord.cedulaRif,
     titular_nombre: caseRecord.titularName ?? null,
@@ -210,6 +322,7 @@ export async function saveCaseToSupabase(caseRecord: CaseRecord): Promise<boolea
     excepcion_preoperatoria: Boolean(caseRecord.preoperativeException),
     tipo_tramite: caseRecord.caseType ?? 'Reembolso',
     cartas_avales_json: caseRecord.cartaAvalTargets ?? [],
+    monto_aprobado_usd: caseRecord.approvedUsd ?? null,
   });
 
   if (caseErr) return false;
@@ -268,6 +381,7 @@ export async function listCasesFromSupabase(): Promise<CaseRecord[]> {
   return (data as DbCaseRow[]).map((row) => ({
     id: row.id,
     insuredId: row.asegurado_id,
+    policyId: row.poliza_id,
     patientName: row.paciente_nombre,
     cedulaRif: row.cedula_rif,
     titularName: row.titular_nombre ?? undefined,
@@ -283,6 +397,7 @@ export async function listCasesFromSupabase(): Promise<CaseRecord[]> {
     preoperativeException: Boolean(row.excepcion_preoperatoria),
     caseType: row.tipo_tramite ?? 'Reembolso',
     cartaAvalTargets: Array.isArray(row.cartas_avales_json) ? row.cartas_avales_json : [],
+    approvedUsd: row.monto_aprobado_usd != null ? Number(row.monto_aprobado_usd) : undefined,
     createdAt: row.created_at,
     documents: (row.documentos ?? []).map((d) => ({
       id: d.id,

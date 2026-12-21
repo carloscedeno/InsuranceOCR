@@ -8,6 +8,7 @@ interface AppSidebarProps {
   stageMode: 'dropzone' | 'case';
   onNewCase: () => void;
   casesCount: number;
+  insuredCount: number;
   filteredCases: CaseRecord[];
   activeCaseId: string;
   onSelectCase: (caseId: string) => void;
@@ -29,6 +30,7 @@ export function AppSidebar({
   stageMode,
   onNewCase,
   casesCount,
+  insuredCount,
   filteredCases,
   activeCaseId,
   onSelectCase,
@@ -89,7 +91,7 @@ export function AppSidebar({
           <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
           </svg>
-          Nuevo Expediente
+          Nuevo Siniestro
         </button>
 
         {/* Navegación principal */}
@@ -97,16 +99,21 @@ export function AppSidebar({
           <button
             type="button"
             onClick={() => setGlobalView('main')}
-            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg font-medium transition cursor-pointer ${
+            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition cursor-pointer ${
               globalView === 'main'
                 ? 'bg-white/10 text-white'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
             }`}
           >
-            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
-            </svg>
-            Expedientes
+            <span className="flex items-center gap-2.5">
+              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+              </svg>
+              Siniestros
+            </span>
+            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+              {casesCount}
+            </span>
           </button>
 
           <button
@@ -122,10 +129,10 @@ export function AppSidebar({
               <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
               </svg>
-              Tabla CRM
+              Asegurados (CRM)
             </span>
             <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-              {casesCount}
+              {insuredCount}
             </span>
           </button>
 
@@ -167,14 +174,14 @@ export function AppSidebar({
           </div>
 
           <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-1">
-            <span>Casos Recientes</span>
+            <span>Siniestros Recientes</span>
             <span className="font-mono">{filteredCases.length}</span>
           </div>
 
           <div className="space-y-1 max-h-[280px] lg:max-h-[380px] overflow-y-auto pr-0.5">
             {filteredCases.length === 0 ? (
               <p className="text-[11px] text-slate-500 text-center py-5 px-2">
-                Sin expedientes aún. Suelta tus archivos a la derecha.
+                Sin siniestros aún. Suelta tus archivos a la derecha.
               </p>
             ) : (
               filteredCases.map((c) => {

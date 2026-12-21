@@ -18,6 +18,31 @@ create table if not exists public.asegurados (
   planilla_emision_ref text,
   poliza_emitida_ref text,
   exclusiones_json jsonb default '[]'::jsonb,
+  telefono text,
+  correo text,
+  dependientes_json jsonb default '[]'::jsonb,
+  notas text,
+  created_at timestamptz not null default now()
+);
+
+-- 1b. Tabla de Pólizas (1 Asegurado -> N Pólizas)
+create table if not exists public.polizas (
+  id uuid primary key default gen_random_uuid(),
+  broker_id uuid references auth.users(id) default auth.uid(),
+  asegurado_id uuid not null references public.asegurados(id) on delete cascade,
+  aseguradora text not null,
+  ramo text not null default 'Salud / HCM',
+  numero_poliza text,
+  suma_asegurada_usd numeric(14, 2),
+  deducible_usd numeric(14, 2),
+  frecuencia_pago text default 'Anual',
+  fecha_inicio text,
+  fecha_renovacion text,
+  estatus text not null default 'Vigente',
+  antiguedad text,
+  procedencia_otra_cia text,
+  cuadro_poliza_path text,
+  exclusiones_json jsonb default '[]'::jsonb,
   notas text,
   created_at timestamptz not null default now()
 );
@@ -42,6 +67,8 @@ create table if not exists public.casos (
   excepcion_preoperatoria boolean not null default false,
   tipo_tramite text default 'Reembolso',
   cartas_avales_json jsonb default '[]'::jsonb,
+  poliza_id uuid references public.polizas(id) on delete set null,
+  monto_aprobado_usd numeric(14, 2),
   created_at timestamptz not null default now()
 );
 
@@ -73,6 +100,9 @@ create unique index if not exists uq_asegurados_cedula_anon on public.asegurados
 create index if not exists idx_asegurados_broker on public.asegurados(broker_id);
 create index if not exists idx_casos_cedula on public.casos(cedula_rif);
 create index if not exists idx_casos_broker on public.casos(broker_id);
+create index if not exists idx_casos_poliza on public.casos(poliza_id);
+create index if not exists idx_polizas_asegurado on public.polizas(asegurado_id);
+create index if not exists idx_polizas_broker on public.polizas(broker_id);
 create index if not exists idx_documentos_caso on public.documentos(caso_id);
 create index if not exists idx_documentos_broker on public.documentos(broker_id);
 
@@ -80,6 +110,7 @@ create index if not exists idx_documentos_broker on public.documentos(broker_id)
 alter table public.asegurados enable row level security;
 alter table public.casos enable row level security;
 alter table public.documentos enable row level security;
+alter table public.polizas enable row level security;
 
 drop policy if exists "mvp_asegurados_all" on public.asegurados;
 drop policy if exists "broker_asegurados_auth" on public.asegurados;
@@ -98,6 +129,11 @@ drop policy if exists "broker_documentos_auth" on public.documentos;
 drop policy if exists "demo_documentos_anon" on public.documentos;
 create policy "broker_documentos_auth" on public.documentos for all to authenticated using (broker_id = (select auth.uid())) with check (broker_id = (select auth.uid()));
 create policy "demo_documentos_anon" on public.documentos for all to anon using (broker_id is null) with check (broker_id is null);
+
+drop policy if exists "broker_polizas_auth" on public.polizas;
+drop policy if exists "demo_polizas_anon" on public.polizas;
+create policy "broker_polizas_auth" on public.polizas for all to authenticated using (broker_id = (select auth.uid())) with check (broker_id = (select auth.uid()));
+create policy "demo_polizas_anon" on public.polizas for all to anon using (broker_id is null) with check (broker_id is null);
 
 -- 5. Bucket de Storage para fotos de WhatsApp y PDFs
 insert into storage.buckets (id, name, public)

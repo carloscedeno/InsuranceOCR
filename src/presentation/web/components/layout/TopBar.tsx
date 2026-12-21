@@ -24,12 +24,12 @@ export function TopBar({
 }: TopBarProps) {
   const sectionLabel =
     globalView === 'crm'
-      ? 'Tabla CRM'
+      ? 'Asegurados (CRM)'
       : globalView === 'templates'
         ? 'Plantillas por Ramo'
         : stageMode === 'case' && activePatientName
           ? activePatientName
-          : 'Nuevo Expediente';
+          : 'Nuevo Siniestro';
 
   return (
     <header className="sticky top-0 z-20 h-13 bg-white/85 backdrop-blur-md border-b border-slate-200/80 px-5 flex items-center justify-between gap-3">
@@ -38,7 +38,7 @@ export function TopBar({
         <span className="text-slate-400 font-medium hidden sm:inline">SegurOCR</span>
         <span className="text-slate-300 hidden sm:inline">/</span>
         <span className="text-slate-500 font-medium">
-          {globalView === 'main' ? 'Expedientes' : 'Gestión'}
+          {globalView === 'main' ? 'Siniestros' : 'Cartera'}
         </span>
         <span className="text-slate-300">/</span>
         <span className="font-semibold text-slate-900 truncate">{sectionLabel}</span>
