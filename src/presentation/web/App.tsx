@@ -31,11 +31,17 @@ import {
   checkSupabaseHealth,
   deleteCaseFromSupabase,
   deleteDocumentFromSupabase,
+  getCurrentBrokerSession,
   listCasesFromSupabase,
   listInsuredFromSupabase,
+  onBrokerAuthChange,
   registerOrUpdateInsured,
   saveCaseToSupabase,
+  signInBroker,
+  signOutBroker,
+  signUpBroker,
   uploadFileToSupabaseStorage,
+  type BrokerSessionInfo,
   type SupabaseSyncStatus,
 } from '../../infrastructure/supabase/repositories';
 import { generateUnifiedExpedientePdf } from '../../infrastructure/exporters/pdf-exporter';
@@ -165,6 +171,14 @@ export function App() {
   const [progressLabel, setProgressLabel] = useState<string>('');
   const [toastMessage, setToastMessage] = useState<string>('');
   const [quickInsurerInput, setQuickInsurerInput] = useState<string>('Seguros Mercantil');
+  const [brokerSession, setBrokerSession] = useState<BrokerSessionInfo | null>(null);
+  const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [authEmail, setAuthEmail] = useState<string>('');
+  const [authPassword, setAuthPassword] = useState<string>('');
+  const [authError, setAuthError] = useState<string>('');
+  const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [showPrivacyModal, setShowPrivacyModal] = useState<boolean>(false);
   const [commTemplate, setCommTemplate] = useState<'whatsapp' | 'email' | 'reconsideration'>(
     'whatsapp',
   );
@@ -202,6 +216,8 @@ export function App() {
       const health = await checkSupabaseHealth();
       setSupabaseStatus(health);
       if (health.schemaReady) {
+        const currentSession = await getCurrentBrokerSession();
+        setBrokerSession(currentSession);
         const [dbInsured, dbCases] = await Promise.all([
           listInsuredFromSupabase(),
           listCasesFromSupabase(),
@@ -214,6 +230,22 @@ export function App() {
         }
       }
     })();
+
+    const unsubscribe = onBrokerAuthChange((nextSession) => {
+      setBrokerSession(nextSession);
+      void (async () => {
+        const [dbInsured, dbCases] = await Promise.all([
+          listInsuredFromSupabase(),
+          listCasesFromSupabase(),
+        ]);
+        setInsuredList(dbInsured);
+        setCases(dbCases);
+        setActiveCaseId(dbCases[0]?.id ?? '');
+        setStageMode(dbCases.length > 0 ? 'case' : 'dropzone');
+      })();
+    });
+
+    return unsubscribe;
   }, []);
 
   const activeCase = useMemo(
@@ -659,6 +691,32 @@ export function App() {
           </button>
           <button
             type="button"
+            onClick={() => setShowPrivacyModal(true)}
+            className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-200 cursor-pointer"
+          >
+            🔒 Privacidad
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAuthError('');
+              setShowAuthModal(true);
+            }}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+              brokerSession
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                : 'bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-100'
+            }`}
+            title={
+              brokerSession
+                ? `Espacio privado activo: ${brokerSession.email}`
+                : 'Inicia sesión para aislar tu cartera y casos por corredor'
+            }
+          >
+            {brokerSession ? `👤 ${brokerSession.email.split('@')[0]}` : '👤 Cuenta Privada'}
+          </button>
+          <button
+            type="button"
             onClick={() => setHighContrast(!highContrast)}
             className="px-2 py-1.5 rounded bg-gray-100 text-gray-800 hover:bg-gray-200"
             aria-label="Toggle modo mayor"
@@ -831,6 +889,27 @@ export function App() {
                     ⏳ {progressLabel}
                   </div>
                 )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-3 text-left max-w-2xl mx-auto">
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-[11px]">
+                    <div className="font-bold text-slate-800">Tasa BCV por fecha de emisión</div>
+                    <div className="text-slate-500">
+                      Calcula Bs./USD exacto según el día de cada factura.
+                    </div>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-[11px]">
+                    <div className="font-bold text-slate-800">Auditoría SENIAT · 30d · Cartas Avales</div>
+                    <div className="text-slate-500">
+                      Detecta notas de entrega, vencimientos y exclusiones antes de enviar.
+                    </div>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-[11px]">
+                    <div className="font-bold text-slate-800">Privacidad y Borrado 1-Clic</div>
+                    <div className="text-slate-500">
+                      Cuenta privada aislada por corredor y eliminación definitiva inmediata.
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -1167,6 +1246,19 @@ export function App() {
                   )}
 
                   {/* 4 TARJETAS DE PARÁMETROS BÁSICOS */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong>Pre-revisión asistida por IA:</strong> el corredor valida los montos,
+                      sellos fiscales y recaudos antes de consignar ante la aseguradora.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowPrivacyModal(true)}
+                      className="text-blue-700 font-semibold hover:underline cursor-pointer"
+                    >
+                      Ver privacidad y borrado
+                    </button>
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
                     <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1">
                       <div className="text-slate-500">Fecha Consulta / Evento</div>
@@ -2688,6 +2780,226 @@ export function App() {
                 Guardar Ficha
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PRIVACIDAD Y SEGURIDAD */}
+      {showPrivacyModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-5 space-y-3 text-xs">
+            <div className="flex justify-between items-center">
+              <h3 className="text-sm font-bold text-slate-900">
+                Privacidad, Seguridad y Responsabilidad
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowPrivacyModal(false)}
+                className="font-bold text-slate-500 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <ul className="space-y-2 text-slate-700 list-disc list-inside">
+              <li>
+                <strong>Aislamiento por corredor (RLS):</strong> al iniciar sesión en{' '}
+                <em>Cuenta Privada</em>, tus asegurados, expedientes y archivos solo son visibles
+                para tu usuario.
+              </li>
+              <li>
+                <strong>Cifrado y almacenamiento privado:</strong> las conexiones viajan por HTTPS y
+                el bucket de documentos es privado (no público).
+              </li>
+              <li>
+                <strong>Borrado definitivo en 1 clic:</strong> puedes eliminar cualquier archivo o
+                expediente completo desde la mesa de trabajo (se borra de la base de datos y del
+                almacenamiento).
+              </li>
+              <li>
+                <strong>Alcance preventivo:</strong> la lectura OCR y alertas SENIAT/médicas son
+                apoyo operativo; la verificación y decisión final corresponden al corredor y a la
+                aseguradora.
+              </li>
+            </ul>
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setShowPrivacyModal(false)}
+                className="px-4 py-1.5 rounded-lg bg-blue-600 text-white font-semibold cursor-pointer"
+              >
+                Entendido
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CUENTA PRIVADA DE CORREDOR (SUPABASE AUTH) */}
+      {showAuthModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-5 space-y-3 text-xs">
+            <div className="flex justify-between items-center">
+              <h3 className="text-sm font-bold text-slate-900">
+                {brokerSession ? 'Tu Cuenta de Corredor' : 'Acceso Privado por Corredor'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAuthModal(false)}
+                className="font-bold text-slate-500 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {brokerSession ? (
+              <div className="space-y-3">
+                <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-emerald-900">
+                  Sesión activa como <strong>{brokerSession.email}</strong>. Tus expedientes y
+                  asegurados están aislados con seguridad RLS.
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAuthModal(false)}
+                    className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-semibold cursor-pointer"
+                  >
+                    Cerrar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void (async () => {
+                        await signOutBroker();
+                        setShowAuthModal(false);
+                        notify('Sesión cerrada. Volviste al espacio demo.');
+                      })();
+                    }}
+                    className="px-4 py-1.5 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700 cursor-pointer"
+                  >
+                    Cerrar Sesión
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form
+                className="space-y-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void (async () => {
+                    setAuthBusy(true);
+                    setAuthError('');
+                    if (authMode === 'login') {
+                      const res = await signInBroker(authEmail.trim(), authPassword);
+                      setAuthBusy(false);
+                      if (res.error) {
+                        setAuthError(res.error);
+                        return;
+                      }
+                      setShowAuthModal(false);
+                      notify(`Bienvenido, ${res.session?.email ?? ''}`);
+                    } else {
+                      const res = await signUpBroker(authEmail.trim(), authPassword);
+                      setAuthBusy(false);
+                      if (res.error) {
+                        setAuthError(res.error);
+                        return;
+                      }
+                      if (res.needsEmailConfirmation) {
+                        setAuthError(
+                          'Cuenta creada. Revisa tu correo para confirmar el acceso antes de iniciar sesión.',
+                        );
+                        return;
+                      }
+                      setShowAuthModal(false);
+                      notify('Cuenta privada creada y conectada.');
+                    }
+                  })();
+                }}
+              >
+                <p className="text-slate-600">
+                  Inicia sesión o crea tu cuenta para guardar tu cartera de asegurados y expedientes
+                  en tu espacio privado aislado. (Sin sesión sigues en el espacio de prueba).
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('login');
+                      setAuthError('');
+                    }}
+                    className={`flex-1 py-1.5 rounded font-semibold cursor-pointer ${
+                      authMode === 'login'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    Iniciar Sesión
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('signup');
+                      setAuthError('');
+                    }}
+                    className={`flex-1 py-1.5 rounded font-semibold cursor-pointer ${
+                      authMode === 'signup'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    Crear Cuenta
+                  </button>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">Correo</label>
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="corredor@tuagencia.com"
+                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">Contraseña</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="Mínimo 6 caracteres"
+                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5"
+                  />
+                </div>
+                {authError && (
+                  <div className="bg-amber-50 border border-amber-200 rounded p-2 text-amber-900">
+                    {authError}
+                  </div>
+                )}
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowAuthModal(false)}
+                    className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="px-4 py-1.5 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    {authBusy
+                      ? 'Procesando...'
+                      : authMode === 'login'
+                        ? 'Entrar'
+                        : 'Registrarme'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

@@ -154,11 +154,17 @@ export async function registerOrUpdateInsured(input: {
   if (input.issuedPolicyRef !== undefined) payload.poliza_emitida_ref = input.issuedPolicyRef || null;
   if (input.exclusions !== undefined) payload.exclusiones_json = input.exclusions;
 
-  const { data, error } = await supabase
+  const { data: existing } = await supabase
     .from('asegurados')
-    .upsert(payload, { onConflict: 'cedula_rif' })
-    .select('*')
-    .single();
+    .select('id')
+    .eq('cedula_rif', normalized)
+    .maybeSingle();
+
+  const query = existing
+    ? supabase.from('asegurados').update(payload).eq('id', existing.id).select('*').single()
+    : supabase.from('asegurados').insert(payload).select('*').single();
+
+  const { data, error } = await query;
 
   if (error || !data) return null;
   return mapDbInsuredRow(data as DbInsuredRow);
@@ -370,4 +376,70 @@ export async function deleteDocumentFromSupabase(
 
   const { error } = await supabase.from('documentos').delete().eq('id', docId);
   return !error;
+}
+
+export interface BrokerSessionInfo {
+  userId: string;
+  email: string;
+}
+
+export async function getCurrentBrokerSession(): Promise<BrokerSessionInfo | null> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return null;
+  return { userId: data.user.id, email: data.user.email ?? 'Corredor' };
+}
+
+export async function signInBroker(
+  email: string,
+  password: string,
+): Promise<{ session: BrokerSessionInfo | null; error?: string }> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { session: null, error: 'Supabase no configurado.' };
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error || !data.user) {
+    return { session: null, error: error?.message ?? 'No se pudo iniciar sesión.' };
+  }
+  return { session: { userId: data.user.id, email: data.user.email ?? email } };
+}
+
+export async function signUpBroker(
+  email: string,
+  password: string,
+): Promise<{ session: BrokerSessionInfo | null; needsEmailConfirmation?: boolean; error?: string }> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { session: null, error: 'Supabase no configurado.' };
+  const { data, error } = await supabase.auth.signUp({ email, password });
+  if (error) {
+    return { session: null, error: error.message };
+  }
+  if (data.user && data.session) {
+    return { session: { userId: data.user.id, email: data.user.email ?? email } };
+  }
+  return { session: null, needsEmailConfirmation: true };
+}
+
+export async function signOutBroker(): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+  await supabase.auth.signOut();
+}
+
+export function onBrokerAuthChange(
+  callback: (session: BrokerSessionInfo | null) => void,
+): () => void {
+  const supabase = getSupabaseClient();
+  if (!supabase) return () => {};
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'INITIAL_SESSION') return;
+    if (session?.user) {
+      callback({ userId: session.user.id, email: session.user.email ?? 'Corredor' });
+    } else {
+      callback(null);
+    }
+  });
+  return () => {
+    data.subscription.unsubscribe();
+  };
 }
