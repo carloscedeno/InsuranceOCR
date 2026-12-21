@@ -44,7 +44,8 @@ import {
 import { generateUnifiedExpedientePdf } from '../../infrastructure/exporters/pdf-exporter';
 import { buildExpedienteExcelXml } from '../../infrastructure/exporters/excel-exporter';
 import { prepareFileForOcr } from './image-utils';
-import { AppHeader } from './components/layout/AppHeader';
+import { AppSidebar } from './components/layout/AppSidebar';
+import { TopBar } from './components/layout/TopBar';
 import { GlobalModals, type DeleteTarget } from './components/modals/GlobalModals';
 
 const DOCUMENT_CATEGORIES: DocumentCategory[] = [
@@ -167,6 +168,7 @@ export function App() {
   const [templates, setTemplates] = useState<RamoTemplate[]>(DEFAULT_TEMPLATES);
 
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
   const [progressLabel, setProgressLabel] = useState<string>('');
   const [toastMessage, setToastMessage] = useState<string>('');
   const [quickInsurerInput, setQuickInsurerInput] = useState<string>('Seguros Mercantil');
@@ -598,215 +600,192 @@ export function App() {
 
   return (
     <div
-      className={`min-h-screen ${
-        highContrast ? 'bg-black text-white' : 'text-slate-900'
+      className={`flex flex-col lg:flex-row min-h-screen ${
+        highContrast ? 'bg-black text-white' : 'bg-[#F6F8FB] text-slate-900'
       }`}
     >
-      <div className="max-w-6xl mx-auto px-4 py-4 space-y-4">
-      <AppHeader
+      <AppSidebar
         globalView={globalView}
         setGlobalView={setGlobalView}
+        stageMode={stageMode}
+        onNewCase={() => {
+          setGlobalView('main');
+          setStageMode('dropzone');
+        }}
         casesCount={cases.length}
-        bcvRate={bcvRate}
-        setBcvRate={setBcvRate}
+        filteredCases={filteredSidebarCases}
+        activeCaseId={activeCase?.id ?? ''}
+        onSelectCase={(caseId) => {
+          setGlobalView('main');
+          setActiveCaseId(caseId);
+          setSelectedDocIdx(0);
+          setStageMode('case');
+        }}
+        sidebarSearch={sidebarSearch}
+        setSidebarSearch={setSidebarSearch}
         supabaseStatus={supabaseStatus}
         brokerSession={brokerSession}
-        highContrast={highContrast}
-        onToggleHighContrast={() => setHighContrast((prev) => !prev)}
-        onOpenSettings={() => setShowSettings(true)}
-        onOpenPrivacy={() => setShowPrivacyModal(true)}
         onOpenAuth={() => {
           setAuthError('');
           setShowAuthModal(true);
         }}
+        onOpenSettings={() => setShowSettings(true)}
+        onOpenPrivacy={() => setShowPrivacyModal(true)}
       />
 
-      {/* AVISO SI FALTA CORRER EL SQL EN SUPABASE */}
-      {!supabaseStatus.schemaReady && supabaseStatus.errorHint && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
-          <span>
-            <strong>Aviso Supabase:</strong> {supabaseStatus.errorHint} (Mientras tanto puedes probar todo en pantalla sin bloqueos).
-          </span>
-        </div>
-      )}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <TopBar
+          globalView={globalView}
+          stageMode={stageMode}
+          activePatientName={activeCase?.patientName}
+          bcvRate={bcvRate}
+          setBcvRate={setBcvRate}
+          highContrast={highContrast}
+          onToggleHighContrast={() => setHighContrast((prev) => !prev)}
+        />
 
-      {/* TOAST */}
-      {toastMessage && (
-        <div className="bg-blue-50 border border-blue-200 text-blue-950 rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-3">
-          <span className="font-medium">{toastMessage}</span>
-          <button
-            type="button"
-            onClick={() => setToastMessage('')}
-            className="font-bold text-blue-700 cursor-pointer"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* ================================================================= */}
-      {/* VISTA PRINCIPAL ESTILO WHATSAPP WEB                               */}
-      {/* ================================================================= */}
-      {globalView === 'main' && (
-        <main className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          {/* BARRA IZQUIERDA */}
-          <aside className="lg:col-span-3 bg-white border border-slate-200 rounded-xl p-2.5 space-y-2.5 self-start shadow-xs">
-            <button
-              type="button"
-              onClick={() => setStageMode('dropzone')}
-              className="w-full bg-blue-600 text-white py-2 px-3 rounded-lg text-xs font-bold hover:bg-blue-700 transition cursor-pointer"
-            >
-              + Cargar Documentos Nuevos
-            </button>
-
-            <input
-              type="text"
-              value={sidebarSearch}
-              onChange={(e) => setSidebarSearch(e.target.value)}
-              placeholder="Buscar asegurado o cédula..."
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
-            />
-
-            <div className="flex items-center justify-between text-xs text-slate-500 px-1">
-              <span className="font-semibold uppercase">Casos Recientes</span>
-              <span className="font-mono">{filteredSidebarCases.length}</span>
+        <main className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-5 space-y-4 flex-1">
+          {/* AVISO SI FALTA CORRER EL SQL EN SUPABASE */}
+          {!supabaseStatus.schemaReady && supabaseStatus.errorHint && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>Aviso Supabase:</strong> {supabaseStatus.errorHint} (Mientras tanto puedes
+                probar todo en pantalla sin bloqueos).
+              </span>
             </div>
+          )}
 
-            <div className="space-y-1.5 max-h-[520px] overflow-y-auto">
-              {filteredSidebarCases.length === 0 ? (
-                <p className="text-xs text-slate-400 text-center py-6">
-                  Aún no hay casos cargados. Suelta tus primeros archivos a la derecha.
-                </p>
-              ) : (
-                filteredSidebarCases.map((c) => {
-                  const isActive = stageMode === 'case' && activeCase?.id === c.id;
-                  const ready =
-                    c.status === 'Listo para Aseguradora' || c.status === 'Enviado';
-                  return (
-                    <div
-                      key={c.id}
-                      onClick={() => {
-                        setActiveCaseId(c.id);
-                        setSelectedDocIdx(0);
-                        setStageMode('case');
-                      }}
-                      className={`p-2 rounded-lg border cursor-pointer transition ${
-                        isActive
-                          ? 'bg-blue-50 border-blue-500'
-                          : 'bg-white border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold truncate text-slate-900">
-                          {c.patientName}
-                        </span>
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            ready ? 'bg-emerald-500' : 'bg-amber-500'
-                          }`}
-                        />
-                      </div>
-                      <div className="flex items-center justify-between text-xs text-slate-500 mt-0.5">
-                        <span className="font-mono">{c.cedulaRif || 'Sin CI'}</span>
-                        <span>{c.ramo}</span>
-                      </div>
-                      <div className="text-xs text-slate-500 truncate mt-0.5">
-                        {c.diagnosisOrReason}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </aside>
-
-          {/* PANEL DERECHO */}
-          <section className="lg:col-span-9 space-y-3">
-            {/* CAJA DE CARGA SIN FORMULARIOS */}
-            {(stageMode === 'dropzone' || !activeCase) && (
-              <div
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (e.dataTransfer.files.length > 0) {
-                    void processUploadedFiles(e.dataTransfer.files, false);
-                  }
-                }}
-                className="bg-white border-2 border-dashed border-blue-400 rounded-xl p-6 text-center space-y-3 shadow-xs"
+          {/* TOAST */}
+          {toastMessage && (
+            <div className="bg-blue-50 border border-blue-200 text-blue-950 rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-3">
+              <span className="font-medium">{toastMessage}</span>
+              <button
+                type="button"
+                onClick={() => setToastMessage('')}
+                className="font-bold text-blue-700 cursor-pointer"
               >
-                <span className="inline-block px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold">
-                  Cero registro manual · Todos los ramos
-                </span>
-                <h2 className="text-lg sm:text-xl font-bold text-slate-900 max-w-xl mx-auto">
-                  Arrastra aquí las fotos de WhatsApp o PDFs del cliente
-                </h2>
-                <p className="text-xs text-slate-500 max-w-xl mx-auto">
-                  Sube Cédula, Informe Médico, Récipe, Exámenes, Facturas o Presupuestos. El sistema lee todo gratis con <strong>Unlimited-OCR / Workers AI</strong>, detecta si la cédula es nueva y extrae fechas, diagnósticos y montos Bs./USD.
-                </p>
+                ✕
+              </button>
+            </div>
+          )}
 
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  accept="image/*,.pdf,.txt"
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files) {
-                      void processUploadedFiles(e.target.files, false);
-                      e.target.value = '';
+          {/* ================================================================= */}
+          {/* VISTA PRINCIPAL FINTECH                                           */}
+          {/* ================================================================= */}
+          {globalView === 'main' && (
+            <section className="space-y-4">
+              {/* CAJA DE CARGA SIN FORMULARIOS */}
+              {(stageMode === 'dropzone' || !activeCase) && (
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDragging(false);
+                    if (e.dataTransfer.files.length > 0) {
+                      void processUploadedFiles(e.dataTransfer.files, false);
                     }
                   }}
-                />
+                  className={`card-fintech rounded-2xl border-2 border-dashed p-8 text-center space-y-4 transition ${
+                    isDragging
+                      ? 'border-blue-500 bg-blue-50/40 ring-4 ring-blue-500/10'
+                      : 'border-slate-300 hover:border-blue-400'
+                  }`}
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 mx-auto flex items-center justify-center border border-blue-100">
+                    <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                    </svg>
+                  </div>
 
-                <div className="flex flex-wrap justify-center gap-3 pt-2">
-                  <button
-                    type="button"
-                    disabled={isProcessing}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="bg-blue-600 text-white px-5 py-2.5 rounded-lg text-xs font-bold hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
-                  >
-                    {isProcessing
-                      ? 'Procesando documentos...'
-                      : 'Seleccionar Fotos o PDFs Reales de tu PC'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isProcessing}
-                    onClick={() => void loadDemoCase()}
-                    className="bg-slate-100 text-slate-800 border border-slate-300 px-4 py-2.5 rounded-lg text-xs font-semibold hover:bg-slate-200 cursor-pointer"
-                  >
-                    Cargar Caso Demo Completo (Probar en 1 clic)
-                  </button>
+                  <div className="space-y-1.5">
+                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold border border-blue-100">
+                      Cero registro manual · Todos los ramos
+                    </span>
+                    <h2 className="text-lg font-bold text-slate-900 tracking-tight max-w-xl mx-auto">
+                      Arrastra las fotos de WhatsApp o PDFs del cliente
+                    </h2>
+                    <p className="text-xs text-slate-500 max-w-lg mx-auto">
+                      Sube Cédula, Informe Médico, Récipe, Exámenes, Facturas o Presupuestos. El
+                      sistema detecta al asegurado, cruza coherencia y calcula Bs./USD al BCV del día.
+                    </p>
+                  </div>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*,.pdf,.txt"
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files) {
+                        void processUploadedFiles(e.target.files, false);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+
+                  <div className="flex flex-wrap justify-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="bg-blue-600 text-white px-4 py-2 rounded-lg text-xs font-semibold shadow-xs hover:bg-blue-700 disabled:opacity-50 transition cursor-pointer"
+                    >
+                      {isProcessing
+                        ? 'Procesando documentos...'
+                        : 'Seleccionar Fotos o PDFs'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={() => void loadDemoCase()}
+                      className="bg-white text-slate-700 border border-slate-200 px-4 py-2 rounded-lg text-xs font-semibold hover:bg-slate-50 transition cursor-pointer"
+                    >
+                      Cargar Caso Demo (1 clic)
+                    </button>
+                  </div>
+
+                  {isProcessing && (
+                    <div className="max-w-md mx-auto pt-2 text-xs text-blue-700 font-medium">
+                      ⏳ {progressLabel}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 text-left max-w-2xl mx-auto">
+                    <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3 text-[11px] space-y-1">
+                      <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-blue-500" />
+                        Tasa BCV por fecha de emisión
+                      </div>
+                      <div className="text-slate-500">
+                        Calcula Bs./USD exacto según el día de cada factura.
+                      </div>
+                    </div>
+                    <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3 text-[11px] space-y-1">
+                      <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                        Auditoría SENIAT · 30d · Avales
+                      </div>
+                      <div className="text-slate-500">
+                        Detecta notas de entrega, vencimientos y exclusiones antes de enviar.
+                      </div>
+                    </div>
+                    <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3 text-[11px] space-y-1">
+                      <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                        Privacidad y Borrado 1-Clic
+                      </div>
+                      <div className="text-slate-500">
+                        Cuenta privada aislada por corredor y eliminación definitiva inmediata.
+                      </div>
+                    </div>
+                  </div>
                 </div>
-
-                {isProcessing && (
-                  <div className="max-w-md mx-auto pt-3 text-xs text-blue-700 font-medium">
-                    ⏳ {progressLabel}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-3 text-left max-w-2xl mx-auto">
-                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-[11px]">
-                    <div className="font-bold text-slate-800">Tasa BCV por fecha de emisión</div>
-                    <div className="text-slate-500">
-                      Calcula Bs./USD exacto según el día de cada factura.
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-[11px]">
-                    <div className="font-bold text-slate-800">Auditoría SENIAT · 30d · Cartas Avales</div>
-                    <div className="text-slate-500">
-                      Detecta notas de entrega, vencimientos y exclusiones antes de enviar.
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-[11px]">
-                    <div className="font-bold text-slate-800">Privacidad y Borrado 1-Clic</div>
-                    <div className="text-slate-500">
-                      Cuenta privada aislada por corredor y eliminación definitiva inmediata.
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+              )}
 
             {/* VISTA DEL CASO ACTIVO */}
             {stageMode === 'case' && activeCase && (
@@ -843,9 +822,9 @@ export function App() {
                   </div>
                 )}
 
-                {/* 2. FICHA EJECUTIVA BÁSICA */}
-                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3.5 shadow-xs">
-                  <div className="flex flex-col gap-3 pb-3 border-b border-slate-100">
+                {/* 2. FICHA EJECUTIVA FINTECH */}
+                <div className="card-fintech rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-col gap-3 pb-3.5 border-b border-slate-100">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
                         <select
@@ -856,27 +835,34 @@ export function App() {
                               ramo: e.target.value as RamoType,
                             }))
                           }
-                          className="text-xs px-2 py-1 rounded-md bg-blue-50 text-blue-800 font-semibold border border-blue-200"
+                          className="text-xs px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 font-semibold border border-blue-200/80"
                         >
                           <option value="Salud / HCM">Salud / HCM</option>
                           <option value="Automóvil">Automóvil</option>
                           <option value="Patrimonial / Pólizas">Patrimonial / Pólizas</option>
                         </select>
-                        <select
-                          value={activeCase.caseType ?? 'Reembolso'}
-                          onChange={(e) =>
-                            void updateActiveCase((c) => ({
-                              ...c,
-                              caseType: e.target.value as 'Reembolso' | 'Carta Aval',
-                            }))
-                          }
-                          className="bg-slate-100 border border-slate-200 rounded-md px-2 py-1 text-xs font-semibold text-slate-700"
-                          title="Tipo de trámite"
-                        >
-                          <option value="Reembolso">Reembolso</option>
-                          <option value="Carta Aval">Carta Aval</option>
-                        </select>
-                        <span className="text-xs text-slate-500">
+
+                        {/* Toggle segmentado Reembolso | Carta Aval */}
+                        <div className="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200/80">
+                          {(['Reembolso', 'Carta Aval'] as const).map((mode) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              onClick={() =>
+                                void updateActiveCase((c) => ({ ...c, caseType: mode }))
+                              }
+                              className={`px-2.5 py-0.5 rounded-md text-xs font-semibold transition cursor-pointer ${
+                                (activeCase.caseType ?? 'Reembolso') === mode
+                                  ? 'bg-white text-slate-900 shadow-xs'
+                                  : 'text-slate-500 hover:text-slate-800'
+                              }`}
+                            >
+                              {mode}
+                            </button>
+                          ))}
+                        </div>
+
+                        <span className="text-xs text-emerald-700 font-medium">
                           {matchingInsured ? '✓ En Cartera' : 'Lectura reciente'}
                         </span>
                         {matchingInsured && (
@@ -890,7 +876,7 @@ export function App() {
                               setPolicyExclusions(matchingInsured.exclusions ?? []);
                               setShowPolicyModal(true);
                             }}
-                            className="px-2 py-1 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 cursor-pointer"
+                            className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200/80 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 transition cursor-pointer"
                           >
                             Póliza y Exclusiones
                             {matchingInsured.exclusions?.length
@@ -909,7 +895,7 @@ export function App() {
                               status: e.target.value as CaseStatus,
                             }))
                           }
-                          className="bg-slate-100 border border-slate-200 rounded-md px-2.5 py-1 text-xs font-semibold"
+                          className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800"
                         >
                           <option value="Faltan Recaudos">Faltan Recaudos</option>
                           <option value="En Revisión">En Revisión</option>
@@ -932,7 +918,7 @@ export function App() {
                             }))
                           }
                           placeholder="N° Ticket / Incidencia"
-                          className="w-40 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1 text-xs font-mono"
+                          className="w-44 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs"
                         />
 
                         <input
@@ -952,14 +938,14 @@ export function App() {
                           type="button"
                           disabled={isProcessing}
                           onClick={() => addMoreInputRef.current?.click()}
-                          className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-200 transition cursor-pointer"
                         >
                           + Agregar foto
                         </button>
                         <button
                           type="button"
                           onClick={() => setDeleteTarget({ type: 'case', caseRecord: activeCase })}
-                          className="px-2.5 py-1 rounded-md bg-red-50 text-red-700 border border-red-200 text-xs font-semibold hover:bg-red-100 cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200/80 text-xs font-semibold hover:bg-red-100 transition cursor-pointer"
                           title="Eliminar este caso de forma segura"
                         >
                           Eliminar
@@ -968,9 +954,9 @@ export function App() {
                     </div>
 
                     <div className="space-y-2">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-[11px] text-slate-500 mb-0.5">
+                          <label className="block text-[11px] font-medium text-slate-500 mb-1">
                             Beneficiario / Paciente
                           </label>
                           <input
@@ -979,12 +965,12 @@ export function App() {
                             onChange={(e) =>
                               void updateActiveCase((c) => ({ ...c, patientName: e.target.value }))
                             }
-                            className="w-full text-sm font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1.5"
+                            className="w-full text-sm font-bold text-slate-900 bg-slate-50/80 border border-slate-200 rounded-lg px-3 py-1.5"
                             placeholder="Nombre del paciente / asegurado"
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] text-slate-500 mb-0.5">
+                          <label className="block text-[11px] font-medium text-slate-500 mb-1">
                             Cédula Beneficiario
                           </label>
                           <input
@@ -993,7 +979,7 @@ export function App() {
                             onChange={(e) =>
                               void updateActiveCase((c) => ({ ...c, cedulaRif: e.target.value }))
                             }
-                            className="w-full text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1.5"
+                            className="w-full text-xs font-mono text-slate-700 bg-slate-50/80 border border-slate-200 rounded-lg px-3 py-2"
                             placeholder="Cédula o RIF (ej. V-18452910)"
                           />
                         </div>
@@ -1002,9 +988,9 @@ export function App() {
                       {(Boolean(activeCase.titularCedula) ||
                         Boolean(activeCase.titularName) ||
                         identityCandidates.length > 1) && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <label className="block text-[11px] text-slate-500 mb-0.5">
+                            <label className="block text-[11px] font-medium text-slate-500 mb-1">
                               Tomador / Titular (Póliza)
                             </label>
                             <input
@@ -1016,12 +1002,12 @@ export function App() {
                                   titularName: e.target.value,
                                 }))
                               }
-                              className="w-full text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1.5"
+                              className="w-full text-xs font-semibold text-slate-800 bg-slate-50/80 border border-slate-200 rounded-lg px-3 py-1.5"
                               placeholder="Nombre del Tomador / Titular"
                             />
                           </div>
                           <div>
-                            <label className="block text-[11px] text-slate-500 mb-0.5">
+                            <label className="block text-[11px] font-medium text-slate-500 mb-1">
                               Cédula / RIF Tomador
                             </label>
                             <input
@@ -1033,7 +1019,7 @@ export function App() {
                                   titularCedula: e.target.value,
                                 }))
                               }
-                              className="w-full text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1.5"
+                              className="w-full text-xs font-mono text-slate-700 bg-slate-50/80 border border-slate-200 rounded-lg px-3 py-1.5"
                               placeholder="Cédula del Tomador (ej. V-13833845)"
                             />
                           </div>
@@ -1157,15 +1143,17 @@ export function App() {
                     </button>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1">
-                      <div className="text-slate-500">Fecha Consulta / Evento</div>
+                    <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5 space-y-1.5">
+                      <div className="text-[11px] font-medium text-slate-500">
+                        Fecha Consulta / Evento
+                      </div>
                       <input
                         type="text"
                         value={activeCase.eventDate}
                         onChange={(e) =>
                           void updateActiveCase((c) => ({ ...c, eventDate: e.target.value }))
                         }
-                        className="w-full font-bold font-mono text-sm bg-white border border-slate-200 rounded px-2 py-0.5"
+                        className="w-full font-bold font-mono text-sm bg-white border border-slate-200 rounded-lg px-2.5 py-1"
                       />
                       <input
                         type="text"
@@ -1176,13 +1164,21 @@ export function App() {
                             centerOrDoctor: e.target.value,
                           }))
                         }
-                        className="w-full text-slate-600 bg-white border border-slate-200 rounded px-2 py-0.5"
+                        className="w-full text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1"
                         placeholder="Clínica / Médico / Taller"
                       />
                     </div>
 
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 sm:col-span-2 space-y-1">
-                      <div className="text-slate-500">Diagnóstico / Estudio / Motivo</div>
+                    <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5 sm:col-span-2 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-slate-500">
+                          Diagnóstico / Estudio / Motivo
+                        </span>
+                        <span className="text-[11px] font-semibold text-slate-600">
+                          {activeChecklist.required.length - activeChecklist.missing.length}/
+                          {activeChecklist.required.length} recaudos
+                        </span>
+                      </div>
                       <textarea
                         rows={2}
                         value={activeCase.diagnosisOrReason}
@@ -1192,23 +1188,41 @@ export function App() {
                             diagnosisOrReason: e.target.value,
                           }))
                         }
-                        className="w-full font-semibold text-slate-900 bg-white border border-slate-200 rounded px-2 py-1"
+                        className="w-full font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5"
                       />
-                      <div className="text-slate-500">
-                        {activeChecklist.missing.length === 0
-                          ? `✓ Recaudos completos (${activeChecklist.required.length}/${activeChecklist.required.length})`
-                          : `Falta: ${activeChecklist.missing.join(', ')}`}
+                      <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full transition-all ${
+                            activeChecklist.missing.length === 0
+                              ? 'bg-emerald-500'
+                              : 'bg-blue-600'
+                          }`}
+                          style={{
+                            width: `${
+                              activeChecklist.required.length > 0
+                                ? Math.round(
+                                    ((activeChecklist.required.length -
+                                      activeChecklist.missing.length) /
+                                      activeChecklist.required.length) *
+                                      100,
+                                  )
+                                : 100
+                            }%`,
+                          }}
+                        />
                       </div>
                     </div>
 
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                      <div className="text-slate-500">Costo Reconocido (BCV {bcvRate})</div>
-                      <div className="font-bold font-mono text-base text-blue-600 mt-1">
+                    <div className="bg-gradient-to-br from-blue-50/90 to-indigo-50/60 border border-blue-200/80 rounded-xl p-3.5 flex flex-col justify-between">
+                      <div className="text-[11px] font-semibold text-blue-900/70">
+                        Costo Reconocido (BCV {bcvRate})
+                      </div>
+                      <div className="font-bold font-mono text-xl text-blue-700 mt-1 tracking-tight">
                         {activeTotals.totalBs > 0
                           ? formatUsd(activeTotals.totalUsd)
                           : 'Sin factura'}
                       </div>
-                      <div className="font-mono text-slate-500 mt-0.5">
+                      <div className="font-mono text-xs text-slate-600 mt-0.5">
                         {activeTotals.totalBs > 0
                           ? formatBs(activeTotals.totalBs)
                           : 'Solo lectura documental'}
@@ -1261,24 +1275,24 @@ export function App() {
                 </div>
 
                 {/* 3. PESTAÑAS DE PROFUNDIDAD */}
-                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4 shadow-xs">
-                  <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap border-b border-slate-200 pb-2.5">
+                <div className="card-fintech rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="flex items-center gap-5 overflow-x-auto whitespace-nowrap border-b border-slate-200">
                     {(
                       [
                         ['cruce', `Auditoría y Checklist (${activeAlerts.length})`],
                         ['docs', `Visor Documento vs. OCR (${activeCase.documents.length})`],
                         ['montos', 'Desglose Bs. / USD (Excluir ítems)'],
-                        ['pdf', 'Mensaje WhatsApp y Orden PDF'],
+                        ['pdf', 'Comunicaciones y Orden PDF'],
                       ] as const
                     ).map(([key, label]) => (
                       <button
                         key={key}
                         type="button"
                         onClick={() => setDetailTab(key)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        className={`pb-2.5 text-xs font-semibold border-b-2 transition cursor-pointer ${
                           detailTab === key
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            ? 'border-blue-600 text-blue-600'
+                            : 'border-transparent text-slate-500 hover:text-slate-800'
                         }`}
                       >
                         {label}
@@ -2301,11 +2315,10 @@ export function App() {
                 </div>
               </div>
             )}
-          </section>
-        </main>
-      )}
+            </section>
+          )}
 
-      {/* TABLA CRM GLOBAL */}
+          {/* TABLA CRM GLOBAL */}
       {globalView === 'crm' && (
         <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs">
           <h2 className="text-base font-bold">Tablero CRM de Asegurados y Reclamos</h2>
@@ -2447,6 +2460,8 @@ export function App() {
         setEngineMode={setEngineMode}
         onNotify={notify}
       />
+        </main>
+      </div>
 
       {/* MODAL PÓLIZA, ANTIGÜEDAD Y EXCLUSIONES (RF-01 A RF-04) */}
       {showPolicyModal && matchingInsured && (
@@ -2652,7 +2667,6 @@ export function App() {
           </div>
         </div>
       )}
-      </div>
     </div>
   );
 }
