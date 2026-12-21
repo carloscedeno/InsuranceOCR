@@ -37,9 +37,6 @@ import {
   onBrokerAuthChange,
   registerOrUpdateInsured,
   saveCaseToSupabase,
-  signInBroker,
-  signOutBroker,
-  signUpBroker,
   uploadFileToSupabaseStorage,
   type BrokerSessionInfo,
   type SupabaseSyncStatus,
@@ -47,6 +44,8 @@ import {
 import { generateUnifiedExpedientePdf } from '../../infrastructure/exporters/pdf-exporter';
 import { buildExpedienteExcelXml } from '../../infrastructure/exporters/excel-exporter';
 import { prepareFileForOcr } from './image-utils';
+import { AppHeader } from './components/layout/AppHeader';
+import { GlobalModals, type DeleteTarget } from './components/modals/GlobalModals';
 
 const DOCUMENT_CATEGORIES: DocumentCategory[] = [
   'Cédula de Identidad',
@@ -193,11 +192,7 @@ export function App() {
   const [newExclEndDate, setNewExclEndDate] = useState<string>('');
   const [newCartaTarget, setNewCartaTarget] = useState<string>('');
   const [newCartaAmount, setNewCartaAmount] = useState<string>('');
-  const [deleteTarget, setDeleteTarget] = useState<
-    | { type: 'case'; caseRecord: CaseRecord }
-    | { type: 'document'; docIndex: number; doc: ExtractedDocument }
-    | null
-  >(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null);
 
   useEffect(() => {
     void (async () => {
@@ -602,129 +597,28 @@ export function App() {
     activeCase?.documents[selectedDocIdx] ?? activeCase?.documents[0] ?? null;
 
   return (
-    <div className={`max-w-7xl mx-auto p-3 sm:p-5 space-y-6 text-lg ${highContrast ? 'bg-black text-white border border-gray-700' : 'bg-white text-slate-900 border border-slate-200'}`}>
-      {/* HEADER */}
-      <header className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-sm shrink-0">
-            SO
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="font-bold text-base text-slate-900 truncate">
-                SegurOCR Venezuela
-              </h1>
-              <span
-                className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                  supabaseStatus.schemaReady
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                    : 'bg-amber-50 text-amber-700 border border-amber-200'
-                }`}
-              >
-                {supabaseStatus.schemaReady
-                  ? 'Supabase Conectado ✓'
-                  : 'Modo Local (Falta correr SQL en Supabase)'}
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 truncate">
-              Suelta fotos/PDFs → detecta cédula → extrae fecha, diagnóstico y costos Bs./USD
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs">
-            <span className="text-slate-600 font-medium">BCV:</span>
-            <input
-              type="number"
-              step="0.01"
-              min="1"
-              value={bcvRate}
-              onChange={(e) => {
-                const v = Number.parseFloat(e.target.value);
-                if (Number.isFinite(v) && v > 0) setBcvRate(v);
-              }}
-              className="w-18 bg-white border border-slate-300 rounded px-1.5 py-0.5 font-mono font-semibold text-slate-900"
-            />
-            <span className="text-slate-500">Bs/$</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setGlobalView('main')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-              globalView === 'main'
-                ? 'bg-blue-600 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            Mesa Principal
-          </button>
-          <button
-            type="button"
-            onClick={() => setGlobalView('crm')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-              globalView === 'crm'
-                ? 'bg-blue-600 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            Tabla CRM ({cases.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setGlobalView('templates')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-              globalView === 'templates'
-                ? 'bg-blue-600 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            Plantillas
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowSettings(true)}
-            className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-200 cursor-pointer"
-          >
-            ⚙ Motor OCR
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowPrivacyModal(true)}
-            className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-200 cursor-pointer"
-          >
-            🔒 Privacidad
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAuthError('');
-              setShowAuthModal(true);
-            }}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
-              brokerSession
-                ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
-                : 'bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-100'
-            }`}
-            title={
-              brokerSession
-                ? `Espacio privado activo: ${brokerSession.email}`
-                : 'Inicia sesión para aislar tu cartera y casos por corredor'
-            }
-          >
-            {brokerSession ? `👤 ${brokerSession.email.split('@')[0]}` : '👤 Cuenta Privada'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setHighContrast(!highContrast)}
-            className="px-2 py-1.5 rounded bg-gray-100 text-gray-800 hover:bg-gray-200"
-            aria-label="Toggle modo mayor"
-          >
-            🌙/☀️
-          </button>
-        </div>
-      </header>
+    <div
+      className={`max-w-6xl mx-auto px-3 sm:px-5 py-3 space-y-3 text-sm ${
+        highContrast ? 'bg-black text-white' : 'text-slate-900'
+      }`}
+    >
+      <AppHeader
+        globalView={globalView}
+        setGlobalView={setGlobalView}
+        casesCount={cases.length}
+        bcvRate={bcvRate}
+        setBcvRate={setBcvRate}
+        supabaseStatus={supabaseStatus}
+        brokerSession={brokerSession}
+        highContrast={highContrast}
+        onToggleHighContrast={() => setHighContrast((prev) => !prev)}
+        onOpenSettings={() => setShowSettings(true)}
+        onOpenPrivacy={() => setShowPrivacyModal(true)}
+        onOpenAuth={() => {
+          setAuthError('');
+          setShowAuthModal(true);
+        }}
+      />
 
       {/* AVISO SI FALTA CORRER EL SQL EN SUPABASE */}
       {!supabaseStatus.schemaReady && supabaseStatus.errorHint && (
@@ -755,11 +649,11 @@ export function App() {
       {globalView === 'main' && (
         <main className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* BARRA IZQUIERDA */}
-          <aside className="lg:col-span-4 xl:col-span-3 bg-white border border-slate-200 rounded-xl p-3 space-y-3 self-start shadow-xs">
+          <aside className="lg:col-span-3 bg-white border border-slate-200 rounded-xl p-2.5 space-y-2.5 self-start shadow-xs">
             <button
               type="button"
               onClick={() => setStageMode('dropzone')}
-              className="w-full bg-blue-600 text-white py-2.5 px-3 rounded-lg text-xs font-bold hover:bg-blue-700 transition cursor-pointer"
+              className="w-full bg-blue-600 text-white py-2 px-3 rounded-lg text-xs font-bold hover:bg-blue-700 transition cursor-pointer"
             >
               + Cargar Documentos Nuevos
             </button>
@@ -795,7 +689,7 @@ export function App() {
                         setSelectedDocIdx(0);
                         setStageMode('case');
                       }}
-                      className={`p-2.5 rounded-lg border cursor-pointer transition ${
+                      className={`p-2 rounded-lg border cursor-pointer transition ${
                         isActive
                           ? 'bg-blue-50 border-blue-500'
                           : 'bg-white border-slate-200 hover:bg-slate-50'
@@ -826,7 +720,7 @@ export function App() {
           </aside>
 
           {/* PANEL DERECHO */}
-          <section className="lg:col-span-8 xl:col-span-9 space-y-4">
+          <section className="lg:col-span-9 space-y-3">
             {/* CAJA DE CARGA SIN FORMULARIOS */}
             {(stageMode === 'dropzone' || !activeCase) && (
               <div
@@ -837,7 +731,7 @@ export function App() {
                     void processUploadedFiles(e.dataTransfer.files, false);
                   }
                 }}
-                className="bg-white border-2 border-dashed border-blue-400 rounded-xl p-8 text-center space-y-4 shadow-xs"
+                className="bg-white border-2 border-dashed border-blue-400 rounded-xl p-6 text-center space-y-3 shadow-xs"
               >
                 <span className="inline-block px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold">
                   Cero registro manual · Todos los ramos
@@ -2525,59 +2419,31 @@ export function App() {
         </section>
       )}
 
-      {/* MODAL DE CONFIRMACIÓN DE BORRADO SEGURO */}
-      {deleteTarget && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-4 space-y-3 text-xs shadow-lg">
-            <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold text-red-700">Confirmar Eliminación Segura</h3>
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="font-bold text-slate-500 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-            <p className="text-slate-700 leading-relaxed">
-              {deleteTarget.type === 'case' ? (
-                <>
-                  ¿Seguro que deseas eliminar el expediente completo de{' '}
-                  <strong>{deleteTarget.caseRecord.patientName}</strong> (
-                  <span className="font-mono">
-                    {deleteTarget.caseRecord.cedulaRif || 'Sin cédula'}
-                  </span>
-                  )? Se borrarán sus{' '}
-                  <strong>{deleteTarget.caseRecord.documents.length} documento(s)</strong> de la
-                  base de datos y del almacenamiento.
-                </>
-              ) : (
-                <>
-                  ¿Seguro que deseas eliminar el archivo{' '}
-                  <strong className="font-mono">{deleteTarget.doc.filename}</strong> de este
-                  expediente? Esta acción no se puede deshacer.
-                </>
-              )}
-            </p>
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-100 cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleConfirmDelete()}
-                className="px-3.5 py-1.5 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700 cursor-pointer"
-              >
-                Sí, Eliminar Definitivamente
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <GlobalModals
+        deleteTarget={deleteTarget}
+        onCancelDelete={() => setDeleteTarget(null)}
+        onConfirmDelete={handleConfirmDelete}
+        showPrivacyModal={showPrivacyModal}
+        onClosePrivacy={() => setShowPrivacyModal(false)}
+        showAuthModal={showAuthModal}
+        onCloseAuth={() => setShowAuthModal(false)}
+        brokerSession={brokerSession}
+        authMode={authMode}
+        setAuthMode={setAuthMode}
+        authEmail={authEmail}
+        setAuthEmail={setAuthEmail}
+        authPassword={authPassword}
+        setAuthPassword={setAuthPassword}
+        authError={authError}
+        setAuthError={setAuthError}
+        authBusy={authBusy}
+        setAuthBusy={setAuthBusy}
+        showSettings={showSettings}
+        onCloseSettings={() => setShowSettings(false)}
+        engineMode={engineMode}
+        setEngineMode={setEngineMode}
+        onNotify={notify}
+      />
 
       {/* MODAL PÓLIZA, ANTIGÜEDAD Y EXCLUSIONES (RF-01 A RF-04) */}
       {showPolicyModal && matchingInsured && (
@@ -2778,265 +2644,6 @@ export function App() {
                 className="px-4 py-1.5 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-700 cursor-pointer"
               >
                 Guardar Ficha
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL PRIVACIDAD Y SEGURIDAD */}
-      {showPrivacyModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-5 space-y-3 text-xs">
-            <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold text-slate-900">
-                Privacidad, Seguridad y Responsabilidad
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowPrivacyModal(false)}
-                className="font-bold text-slate-500 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-            <ul className="space-y-2 text-slate-700 list-disc list-inside">
-              <li>
-                <strong>Aislamiento por corredor (RLS):</strong> al iniciar sesión en{' '}
-                <em>Cuenta Privada</em>, tus asegurados, expedientes y archivos solo son visibles
-                para tu usuario.
-              </li>
-              <li>
-                <strong>Cifrado y almacenamiento privado:</strong> las conexiones viajan por HTTPS y
-                el bucket de documentos es privado (no público).
-              </li>
-              <li>
-                <strong>Borrado definitivo en 1 clic:</strong> puedes eliminar cualquier archivo o
-                expediente completo desde la mesa de trabajo (se borra de la base de datos y del
-                almacenamiento).
-              </li>
-              <li>
-                <strong>Alcance preventivo:</strong> la lectura OCR y alertas SENIAT/médicas son
-                apoyo operativo; la verificación y decisión final corresponden al corredor y a la
-                aseguradora.
-              </li>
-            </ul>
-            <div className="flex justify-end pt-1">
-              <button
-                type="button"
-                onClick={() => setShowPrivacyModal(false)}
-                className="px-4 py-1.5 rounded-lg bg-blue-600 text-white font-semibold cursor-pointer"
-              >
-                Entendido
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL CUENTA PRIVADA DE CORREDOR (SUPABASE AUTH) */}
-      {showAuthModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-5 space-y-3 text-xs">
-            <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold text-slate-900">
-                {brokerSession ? 'Tu Cuenta de Corredor' : 'Acceso Privado por Corredor'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAuthModal(false)}
-                className="font-bold text-slate-500 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            {brokerSession ? (
-              <div className="space-y-3">
-                <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-emerald-900">
-                  Sesión activa como <strong>{brokerSession.email}</strong>. Tus expedientes y
-                  asegurados están aislados con seguridad RLS.
-                </div>
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAuthModal(false)}
-                    className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-semibold cursor-pointer"
-                  >
-                    Cerrar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void (async () => {
-                        await signOutBroker();
-                        setShowAuthModal(false);
-                        notify('Sesión cerrada. Volviste al espacio demo.');
-                      })();
-                    }}
-                    className="px-4 py-1.5 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700 cursor-pointer"
-                  >
-                    Cerrar Sesión
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form
-                className="space-y-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void (async () => {
-                    setAuthBusy(true);
-                    setAuthError('');
-                    if (authMode === 'login') {
-                      const res = await signInBroker(authEmail.trim(), authPassword);
-                      setAuthBusy(false);
-                      if (res.error) {
-                        setAuthError(res.error);
-                        return;
-                      }
-                      setShowAuthModal(false);
-                      notify(`Bienvenido, ${res.session?.email ?? ''}`);
-                    } else {
-                      const res = await signUpBroker(authEmail.trim(), authPassword);
-                      setAuthBusy(false);
-                      if (res.error) {
-                        setAuthError(res.error);
-                        return;
-                      }
-                      if (res.needsEmailConfirmation) {
-                        setAuthError(
-                          'Cuenta creada. Revisa tu correo para confirmar el acceso antes de iniciar sesión.',
-                        );
-                        return;
-                      }
-                      setShowAuthModal(false);
-                      notify('Cuenta privada creada y conectada.');
-                    }
-                  })();
-                }}
-              >
-                <p className="text-slate-600">
-                  Inicia sesión o crea tu cuenta para guardar tu cartera de asegurados y expedientes
-                  en tu espacio privado aislado. (Sin sesión sigues en el espacio de prueba).
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('login');
-                      setAuthError('');
-                    }}
-                    className={`flex-1 py-1.5 rounded font-semibold cursor-pointer ${
-                      authMode === 'login'
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 text-slate-700'
-                    }`}
-                  >
-                    Iniciar Sesión
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('signup');
-                      setAuthError('');
-                    }}
-                    className={`flex-1 py-1.5 rounded font-semibold cursor-pointer ${
-                      authMode === 'signup'
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 text-slate-700'
-                    }`}
-                  >
-                    Crear Cuenta
-                  </button>
-                </div>
-                <div>
-                  <label className="block text-[11px] text-slate-500 mb-0.5">Correo</label>
-                  <input
-                    type="email"
-                    required
-                    value={authEmail}
-                    onChange={(e) => setAuthEmail(e.target.value)}
-                    placeholder="corredor@tuagencia.com"
-                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-slate-500 mb-0.5">Contraseña</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={authPassword}
-                    onChange={(e) => setAuthPassword(e.target.value)}
-                    placeholder="Mínimo 6 caracteres"
-                    className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5"
-                  />
-                </div>
-                {authError && (
-                  <div className="bg-amber-50 border border-amber-200 rounded p-2 text-amber-900">
-                    {authError}
-                  </div>
-                )}
-                <div className="flex justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowAuthModal(false)}
-                    className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-semibold cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={authBusy}
-                    className="px-4 py-1.5 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
-                  >
-                    {authBusy
-                      ? 'Procesando...'
-                      : authMode === 'login'
-                        ? 'Entrar'
-                        : 'Registrarme'}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* MODAL CONFIGURACIÓN MOTOR OCR */}
-      {showSettings && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-4 space-y-3 text-xs">
-            <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold">Preferencia de Motor OCR Gratuito</h3>
-              <button
-                type="button"
-                onClick={() => setShowSettings(false)}
-                className="font-bold text-slate-500 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-            <select
-              value={engineMode}
-              onChange={(e) => setEngineMode(e.target.value as OcrEngineMode)}
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-semibold"
-            >
-              <option value="auto">
-                Automático Recomendado (Unlimited-OCR + Cloudflare Workers AI)
-              </option>
-              <option value="unlimited-ocr">Priorizar Unlimited-OCR (Hugging Face Space)</option>
-              <option value="workers-ai">Priorizar Cloudflare Workers AI Vision</option>
-              <option value="heuristic">Parser Heurístico Rápido (Texto / PDF digital)</option>
-            </select>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowSettings(false)}
-                className="px-4 py-1.5 rounded-lg bg-blue-600 text-white font-semibold cursor-pointer"
-              >
-                Guardar
               </button>
             </div>
           </div>
